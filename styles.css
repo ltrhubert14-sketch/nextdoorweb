@@ -317,3 +317,21 @@ select:focus{border-color:var(--neon)}
 #mail-search{font-weight:500}
 .cardhead{flex-wrap:wrap}
 @media (max-width:760px){ .cardhead h2{flex:1 1 100%} }
+[hidden]{display:none!important}
+.ledger .li{cursor:pointer;border-radius:8px;padding-left:6px;padding-right:4px}
+.ledger .li:hover{background:var(--panel2)}
+.ledger .li.editing{background:var(--neon-bg);outline:1px solid var(--neon)}
+/* Work Time: Branchen-Knöpfe + Hinweis "schon gespeichert" */
+.cats{display:flex;gap:6px;padding:8px 14px;overflow-x:auto;border-bottom:1px solid var(--line);background:var(--panel);flex:none}
+.cats::-webkit-scrollbar{height:0}
+.chip{flex:none;border:1px solid var(--line2);background:var(--bg);color:var(--text);border-radius:20px;padding:6px 13px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.chip:hover{border-color:var(--neon);color:var(--neon)}
+.chip.on{background:var(--neon-bg);border-color:var(--neon);color:var(--neon)}
+.placebadge{font-size:11px;font-weight:700;padding:2px 9px;border-radius:20px;margin-left:6px;vertical-align:1px;background:var(--panel2);color:var(--text)}
+.placebadge.neu{background:var(--neon-bg);color:var(--neon)}
+.placebadge.angefragt{background:var(--yellow-bg);color:var(--yellow)}
+.placebadge.fertig{background:var(--neon);color:#031006}
+/* Demo-Vollbild: × erst nach Geste sichtbar */
+.demo-close{opacity:0!important;pointer-events:none;transition:opacity .2s}
+.demo-close.show{opacity:.9!important;pointer-events:auto}
+.demo-corner{position:absolute;left:0;bottom:0;width:48px;height:48px;z-index:2;-webkit-touch-callout:none;user-select:none}

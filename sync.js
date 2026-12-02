@@ -140,6 +140,18 @@
       });
       if (error) throw error;
     }
+    async deleteDemo(id) {
+      const { data: row, error: e1 } = await this.sb.from('demos').select('files').eq('id', id).maybeSingle();
+      if (e1) throw e1;
+      if (!row) return; // war nie online
+      const paths = (row.files || []).map((p) => id + '/' + p);
+      if (paths.length) {
+        const { error } = await this.sb.storage.from(BUCKET).remove(paths);
+        if (error) throw new Error('Löschen der Dateien: ' + error.message);
+      }
+      const { error } = await this.sb.from('demos').update({ deleted: true, files: [] }).eq('id', id);
+      if (error) throw error;
+    }
     async downloadFile(id, path) {
       const { data, error } = await this.sb.storage.from(BUCKET).download(id + '/' + path);
       if (error) throw new Error(`Download ${path}: ${error.message}`);

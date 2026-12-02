@@ -2,13 +2,13 @@
    - App selbst: aus dem Speicher, im Hintergrund aktualisieren
    - Demos: liegen im Speicher "ndw-demos" (werden von der App beim Sync abgelegt)
    - Bilder/Schriften aus dem Netz (z. B. in Demos): beim ersten Laden merken, offline aus dem Speicher */
-const VERSION = '202612020118';
+const VERSION = '202612020127';
 const SHELL = 'ndw-shell-' + VERSION;
 const RUNTIME = 'ndw-runtime';
 const DEMOS = 'ndw-demos';
 const FILES = [
   './', 'index.html', 'styles.css', 'app.js', 'sync.js', 'config.js', 'vendor/supabase.js',
-  'manifest.webmanifest', 'icon.png', 'apple-touch-icon.png',
+  'manifest.webmanifest', 'icon.png', 'icon-512.png', 'apple-touch-icon.png',
   'fonts/inter-400.woff2', 'fonts/inter-600.woff2', 'fonts/inter-800.woff2'
 ];
 

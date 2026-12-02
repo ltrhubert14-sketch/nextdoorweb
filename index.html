@@ -74,6 +74,7 @@
             <label>Wofür?<input name="note" placeholder="z. B. Website Dindar Barbershop" autocomplete="off"></label>
             <label>Datum<input name="date" type="date" required></label>
             <button class="btn" type="submit">Eintragen</button>
+            <button class="btn sm ghost" type="button" id="income-cancel" hidden>Bearbeiten abbrechen</button>
           </form>
           <div class="ledger" id="ledger"></div>
         </div>
@@ -102,7 +103,7 @@
         </div>
         <div class="linkbar" id="linkbar">
           <div class="placeinfo">
-            <strong id="place-name">Kein Laden ausgewählt</strong>
+            <strong><span id="place-name">Kein Laden ausgewählt</span> <span class="placebadge" id="place-badge" hidden></span></strong>
             <span id="place-url">Klick auf der Karte auf ein Unternehmen – dann erscheint hier sein Link.</span>
           </div>
           <button class="btn sm ghost" id="btn-copy" disabled><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Link kopieren</button>
@@ -116,6 +117,7 @@
           </div>
         </div>
       </div>
+      <div class="cats" id="cats"></div>
       <div class="mapholder" id="mapholder"></div>
     </section>
 
@@ -258,6 +260,7 @@
 
   <div class="demo-overlay" id="demo-overlay" hidden>
     <iframe id="demo-frame" title="Demo"></iframe>
+    <div class="demo-corner" id="demo-corner" aria-hidden="true"></div>
     <button class="demo-close" id="demo-close" aria-label="Demo schließen">×</button>
   </div>
 

@@ -112,7 +112,7 @@ function renderLedger() {
   const list = sortedIncome().reverse();
   $('#ledger').innerHTML = list.length
     ? list.map((e) => `
-      <div class="li">
+      <div class="li ${editingIncome === e.id ? 'editing' : ''}" data-edit-income="${e.id}" title="Klicken zum Bearbeiten">
         <span class="d">${fmtShort(e.date)}</span>
         <span class="n" title="${esc(e.note)}">${esc(e.note || '—')}</span>
         <span class="a ${e.amount >= 0 ? 'up' : 'down'}">${eur(e.amount, true)}</span>
@@ -121,7 +121,35 @@ function renderLedger() {
     : '<p class="empty">Noch keine Einträge.</p>';
 }
 
+let editingIncome = null;
+function setIncomeType(t) {
+  incomeType = t;
+  $$('#seg-type button').forEach((x) => x.classList.toggle('on', x.dataset.v === t));
+}
+function stopEditIncome() {
+  editingIncome = null;
+  const f = $('#f-income');
+  f.amount.value = ''; f.note.value = ''; f.date.value = todayIso();
+  f.querySelector('[type=submit]').textContent = 'Eintragen';
+  $('#income-cancel').hidden = true;
+  renderLedger();
+}
 $('#ledger').addEventListener('click', (e) => {
+  const editId = !e.target.closest('[data-del-income]') && e.target.closest('[data-edit-income]')?.dataset.editIncome;
+  if (editId) {
+    const it = D.income.find((x) => x.id === editId);
+    const f = $('#f-income');
+    editingIncome = it.id;
+    setIncomeType(it.amount >= 0 ? 'plus' : 'minus');
+    f.amount.value = String(Math.abs(it.amount)).replace('.', ',');
+    f.note.value = it.note || '';
+    f.date.value = it.date;
+    f.querySelector('[type=submit]').textContent = 'Änderung speichern';
+    $('#income-cancel').hidden = false;
+    renderLedger();
+    f.amount.focus();
+    return;
+  }
   const id = e.target.closest('[data-del-income]')?.dataset.delIncome;
   if (!id) return;
   const item = D.income.find((x) => x.id === id);
@@ -143,6 +171,13 @@ $('#f-income').addEventListener('submit', (e) => {
   const val = Math.abs(parseFloat(raw));
   if (!isFinite(val) || val === 0) { toast('Bitte einen gültigen Betrag eingeben'); f.amount.focus(); return; }
   const amount = incomeType === 'plus' ? val : -val;
+  if (editingIncome) {
+    const it = D.income.find((x) => x.id === editingIncome);
+    if (it) Object.assign(it, { date: f.date.value || it.date, amount, note: f.note.value.trim() });
+    persist(); stopEditIncome(); renderHome();
+    toast('Eintrag geändert');
+    return;
+  }
   D.income.push({ id: uid(), date: f.date.value || todayIso(), amount, note: f.note.value.trim() });
   persist();
   f.amount.value = ''; f.note.value = '';
@@ -395,10 +430,31 @@ function placeFromUrl(url, title) {
   if (title && / - Google Maps$/.test(title)) name = title.replace(/ - Google Maps$/, '');
   return { name, url };
 }
+// Schnellsuche: Branchen in der Nähe des Start-Orts
+const CATS = ['Friseure', 'Barbershops', 'Cafés', 'Restaurants', 'Bäckereien', 'Kosmetikstudios', 'Nagelstudios', 'Autowerkstätten', 'Handwerker', 'Fitnessstudios', 'Physiotherapie', 'Blumenläden'];
+$('#cats').innerHTML = CATS.map((c) => `<button class="chip" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+$('#cats').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-cat]')?.dataset.cat;
+  if (!c || !wv || wv === 'none') return;
+  $$('#cats .chip').forEach((b) => b.classList.toggle('on', b.dataset.cat === c));
+  wv.loadURL('https://www.google.com/maps/search/' + encodeURIComponent(`${c} in ${D.settings.startPlace || 'Merzenich'}`) + '?hl=de');
+});
+const placeKey = (u) => (/\/maps\/place\/([^/@?]+)/.exec(u || '') || [])[1] || u;
+function findSave(p) { return p && D.saves.find((x) => placeKey(x.url) === placeKey(p.url) || x.name === p.name); }
+function updatePlaceBadge() {
+  const b = $('#place-badge');
+  const s = findSave(current);
+  if (!s) { b.hidden = true; return; }
+  b.hidden = false;
+  b.className = 'placebadge ' + s.status;
+  b.textContent = s.status === 'fertig' ? '✔ Demo fertig' : s.status === 'angefragt' ? '● Demo angefragt' : '★ Schon gespeichert';
+}
+
 function onMapUrl(url, title) {
   current = placeFromUrl(url, title);
   $('#place-name').textContent = current ? current.name : 'Kein Laden ausgewählt';
   $('#place-url').textContent = current ? current.url : 'Klick auf der Karte auf ein Unternehmen – dann erscheint hier sein Link.';
+  updatePlaceBadge();
   $('#linkbar').classList.toggle('has', !!current);
   $('#btn-copy').disabled = !current;
   $('#btn-dots').disabled = !current;
@@ -437,8 +493,11 @@ function buildPrompt(s) {
     .replaceAll('{name}', s.name).replaceAll('{link}', s.url).replaceAll('{folder}', D.settings.demosFolder);
   return (
     'Auftrag aus der NextDoorWeb-App.\n\n' +
-    'Schritt 1: Suche mit list_groups die Seitenleisten-Gruppe „HIGH TICKETTTT“ (gibt es sie nicht, lege sie mit create_group an) ' +
-    'und verschiebe diesen Chat mit move_sessions (session_ids: ["self"]) dorthin. Benenne den Chat mit set_session_title in „Demo: ' + s.name + '“ um.\n\n' +
+    'Schritt 1 (zuerst, bevor du mit der Demo anfängst): Lade per ToolSearch die Tools ' +
+    'mcp__ccd_sidebar__list_groups, mcp__ccd_sidebar__create_group, mcp__ccd_sidebar__move_sessions und mcp__ccd_session_mgmt__set_session_title. ' +
+    'Suche mit list_groups die Seitenleisten-Gruppe „HIGH TICKETTTT“ (gibt es sie nicht, lege sie mit create_group an) ' +
+    'und verschiebe diesen Chat mit move_sessions (session_ids: ["self"], group_id: die id der Gruppe) dorthin. ' +
+    'Benenne den Chat mit set_session_title (session_id: "self") in „Demo: ' + s.name.slice(0, 40) + '“ um.\n\n' +
     'Schritt 2: ' + task + '\n\n' +
     'Schritt 3: Wenn die Demo fertig ist, melde sie mit dem Tool add_demo vom MCP-Server „nextdoorweb“ an ' +
     '(file_path: Pfad zur fertigen HTML-Datei, save_id: "' + s.id + '").'
@@ -471,6 +530,7 @@ async function requestDemo(s) {
 /* ================= SAVES ================= */
 const STATUS = { neu: 'Neu', angefragt: 'Demo angefragt', fertig: 'Demo fertig' };
 function renderSaves() {
+  updatePlaceBadge();
   const q = $('#saves-search').value.trim().toLowerCase();
   const list = D.saves.filter((s) => !q || s.name.toLowerCase().includes(q));
   $('#saves').innerHTML = list.length
@@ -483,7 +543,7 @@ function renderSaves() {
           <button class="btn sm ghost pc-only" data-open>In Work Time öffnen</button>
           <button class="btn sm ghost" data-copy>Link kopieren</button>
           <button class="btn sm ghost pc-only" data-mail>E-Mail-Entwurf</button>
-          ${s.demoFile ? '<button class="btn sm pc-only" data-showdemo>Demo öffnen</button>' : '<button class="btn sm pc-only" data-demo>Demo bauen</button>'}
+          ${demoIdOf(s) ? '<button class="btn sm" data-showdemo>Demo öffnen</button>' : '<button class="btn sm pc-only" data-demo>Demo bauen</button>'}
           <div class="grow"></div>
           <button class="x" data-del title="Löschen">×</button>
         </div></div>`).join('')
@@ -496,7 +556,7 @@ $('#saves').addEventListener('click', async (e) => {
   if (e.target.closest('[data-open]')) { go('work'); if (wv && wv !== 'none') wv.loadURL(s.url); }
   else if (e.target.closest('[data-copy]')) { await API.copy(s.url); toast('Link kopiert'); }
   else if (e.target.closest('[data-demo]')) requestDemo(s);
-  else if (e.target.closest('[data-showdemo]')) API.openDemo(s.demoFile);
+  else if (e.target.closest('[data-showdemo]')) openSaveDemo(s);
   else if (e.target.closest('[data-mail]')) openMail(s, false);
   else if (e.target.closest('[data-status]')) {
     const keys = Object.keys(STATUS); s.status = keys[(keys.indexOf(s.status) + 1) % keys.length];
@@ -521,7 +581,8 @@ async function renderDemos() {
         <div class="thumb"><iframe src="${esc(d.url || fileUrl(d.file))}" loading="lazy" sandbox="allow-same-origin" tabindex="-1"></iframe></div>
         <h3>${esc(prettyName(d.name))}</h3>
         <div class="meta">${d.modified ? new Date(d.modified).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' : ''}${Math.max(1, Math.round((d.size || 0) / 1024))} KB</div>
-        <div class="acts"><button class="btn sm" data-open>Öffnen</button><button class="btn sm ghost pc-only" data-show>Im Ordner zeigen</button></div>
+        <div class="acts"><button class="btn sm" data-open>Öffnen</button><button class="btn sm ghost pc-only" data-show>Im Ordner zeigen</button>
+          <div class="grow"></div><button class="x pc-only" data-deldemo title="Demo überall löschen">×</button></div>
       </div>`).join('')
     : `<div class="bigempty">${API.isDesktop ? 'Noch keine Demos im Ordner.' : 'Noch keine Demos auf diesem Gerät. Melde dich unter <b>Einstellungen</b> an – dann werden alle Demos geladen und sind danach auch offline da.'}</div>`;
 }
@@ -529,17 +590,84 @@ const prettyName = (n) => n.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toU
 $('#demos').addEventListener('click', (e) => {
   const card = e.target.closest('.item'); if (!card) return;
   const d = demoList[card.dataset.i];
+  if (e.target.closest('[data-deldemo]')) { deleteDemo(d); return; }
   if (e.target.closest('[data-show]')) API.showFile(d.file);
   else if (API.isDesktop) API.openDemo(d.file);
   else openDemoOverlay(d.url);
 });
+// Save <-> Demo: feste Kennung (demoId), funktioniert auf allen Geräten
+function demoIdOf(s) {
+  if (s.demoId) return s.demoId;
+  if (s.demoFile) { // ältere Saves: Kennung aus dem Dateipfad ableiten
+    const parts = s.demoFile.split(/[\\/]/);
+    const base = /^index\.html?$/i.test(parts[parts.length - 1]) ? parts[parts.length - 2] : parts[parts.length - 1].replace(/\.html?$/i, '');
+    return NDWSync.slug(base);
+  }
+  return null;
+}
+async function openSaveDemo(s) {
+  const id = demoIdOf(s);
+  const list = (await API.listDemos(D.settings.demosFolder)).demos;
+  const d = list.find((x) => (x.id || NDWSync.slug(x.name)) === id);
+  if (!d) { toast(API.isDesktop ? 'Demo ist auf diesem PC (noch) nicht da – kurz warten, bis der Sync sie geladen hat.' : 'Demo ist auf diesem Gerät noch nicht gespeichert – einmal mit Internet öffnen.'); return; }
+  if (API.isDesktop) API.openDemo(d.file); else openDemoOverlay(d.url);
+}
+
+// Demo überall löschen: hier in den Papierkorb, online + bei Robin + auf dem iPad entfernen
+async function deleteDemo(d) {
+  if (!confirm(`Demo „${prettyName(d.name)}“ überall löschen?\n\nAuf diesem PC landet sie im Papierkorb (wiederherstellbar). Bei Robin und auf dem iPad wird sie beim nächsten Sync entfernt.`)) return;
+  const id = NDWSync.slug(d.name);
+  await API.trashDemo(d.file, D.settings.demosFolder);
+  for (const s of D.saves) if (s.demoId === id || s.demoFile === d.file) { delete s.demoId; delete s.demoFile; if (s.status === 'fertig') s.status = 'angefragt'; }
+  D._pendingDemoDeletes = [...new Set([...(D._pendingDemoDeletes || []), id])];
+  await API.save(D);
+  renderDemos(); renderSaves();
+  toast(`„${prettyName(d.name)}“ gelöscht`);
+  scheduleSync(300);
+}
+
 // Handy/iPad: Demo im Vollbild über der App zeigen
+// Das × ist versteckt, damit der Kunde nur die Demo sieht. Zum Schließen:
+// mit DREI Fingern auf die Demo tippen ODER unten links lange drücken -> × erscheint für 5 Sekunden.
+let closeTimer = null;
+function showDemoClose() {
+  const b = $('#demo-close');
+  b.classList.add('show');
+  clearTimeout(closeTimer);
+  closeTimer = setTimeout(() => b.classList.remove('show'), 5000);
+}
 function openDemoOverlay(url) {
   const ov = $('#demo-overlay');
-  $('#demo-frame').src = url;
+  const fr = $('#demo-frame');
+  $('#demo-close').classList.remove('show');
+  fr.onload = () => {
+    try {
+      const doc = fr.contentDocument;
+      doc.addEventListener('touchstart', (e) => { if (e.touches.length >= 3) showDemoClose(); }, { passive: true });
+      doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDemoOverlay(); });
+    } catch {}
+  };
+  fr.src = url;
   ov.hidden = false;
+  if (!sessionStorage.getItem('ndw-close-hint')) {
+    sessionStorage.setItem('ndw-close-hint', '1');
+    toast('Schließen: mit 3 Fingern tippen oder unten links lange drücken');
+  }
 }
-$('#demo-close').onclick = () => { $('#demo-overlay').hidden = true; $('#demo-frame').src = 'about:blank'; };
+function closeDemoOverlay() {
+  $('#demo-overlay').hidden = true; $('#demo-frame').src = 'about:blank'; $('#demo-close').classList.remove('show');
+}
+$('#demo-close').onclick = closeDemoOverlay;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#demo-overlay').hidden) closeDemoOverlay(); });
+(() => {
+  let t = null;
+  const c = $('#demo-corner');
+  const start = (e) => { e.preventDefault(); t = setTimeout(showDemoClose, 700); };
+  const stop = () => clearTimeout(t);
+  c.addEventListener('touchstart', start, { passive: false });
+  c.addEventListener('mousedown', start);
+  ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach((ev) => c.addEventListener(ev, stop));
+})();
 $('#demos-refresh').onclick = async () => {
   if (SYNC?.configured && await SYNC.user()) { await runSync(true); }
   renderDemos(); toast('Demos aktualisiert');
@@ -749,7 +877,7 @@ async function openMail(s, fromMap) {
   // Demo-Anhang: verknüpfte Demo oder passend zum Namen
   const demos = (await API.listDemos(D.settings.demosFolder)).demos;
   const slugName = NDWSync.slug(s.name);
-  const guess = s.demoFile || demos.find((d) => { const ds = NDWSync.slug(d.name); return ds.includes(slugName) || slugName.includes(ds); })?.file || '';
+  const guess = demos.find((d) => NDWSync.slug(d.name) === demoIdOf(s))?.file || demos.find((d) => { const ds = NDWSync.slug(d.name); return ds.includes(slugName) || slugName.includes(ds); })?.file || '';
   $('#mail-demo').innerHTML = '<option value="">Keine Demo anhängen</option>' +
     demos.map((d) => `<option value="${esc(d.file)}" ${d.file === guess ? 'selected' : ''}>${esc(prettyName(d.name))}</option>`).join('');
   // Text
@@ -851,10 +979,21 @@ async function syncDemosDesktop() {
   const local = (await API.listDemos(D.settings.demosFolder)).demos;
   const remote = await SYNC.remoteDemos();
   const byId = new Map(remote.map((r) => [r.id, r]));
-  let up = 0, down = 0;
+  let up = 0, down = 0, removed = 0;
+  // offline gelöschte Demos jetzt auch online löschen
+  for (const id of [...(D._pendingDemoDeletes || [])]) {
+    await SYNC.deleteDemo(id);
+    const r = byId.get(id); if (r) { r.deleted = true; r.updated_at = new Date().toISOString(); }
+    D._pendingDemoDeletes = D._pendingDemoDeletes.filter((x) => x !== id);
+    await API.save(D);
+  }
   for (const d of local) {
     const id = NDWSync.slug(d.name);
     const r = byId.get(id);
+    if (r && r.deleted) {
+      // woanders gelöscht -> hier in den Papierkorb (außer die Datei wurde danach neu erstellt)
+      if (new Date(d.modified) <= new Date(r.updated_at)) { await API.trashDemo(d.file, D.settings.demosFolder); removed++; continue; }
+    }
     const newer = !r || r.deleted || new Date(d.modified) - new Date(r.modified || 0) > 2000;
     if (!newer) continue;
     setSyncStatus('busy', `Lade Demo hoch: ${prettyName(d.name)} …`);
@@ -871,8 +1010,8 @@ async function syncDemosDesktop() {
     await API.writeDemo(D.settings.demosFolder, r.name, files, r.modified);
     down++;
   }
-  if (down) renderDemos();
-  return [up && `${up} Demo(s) hochgeladen`, down && `${down} Demo(s) geladen`].filter(Boolean).join(', ');
+  if (down || removed) renderDemos();
+  return [up && `${up} Demo(s) hochgeladen`, down && `${down} Demo(s) geladen`, removed && `${removed} Demo(s) entfernt`].filter(Boolean).join(', ');
 }
 
 // Handy/iPad: Demos in den Offline-Speicher laden
@@ -987,3 +1126,36 @@ $('#login-box').addEventListener('click', async (e) => {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service Worker:', e));
   }
 })();
+$('#income-cancel').onclick = stopEditIncome;
+
+/* ================= ERINNERUNGEN (PC) =================
+   Alarm-Termine: Windows-Benachrichtigung 60 und 15 Minuten vorher
+   (ganztägige Alarm-Termine: am Morgen um 8 Uhr). */
+const NOTIFIED_KEY = 'ndw-notified';
+function checkReminders() {
+  if (!API.notify || !D) return;
+  const done = new Set(JSON.parse(localStorage.getItem(NOTIFIED_KEY) || '[]'));
+  const now = Date.now();
+  for (const ev of D.events) {
+    if (Number(ev.prio) !== 3) continue;
+    const [h, m] = (ev.time || '08:00').split(':').map(Number);
+    const start = parseDay(ev.date); start.setHours(h, m, 0, 0);
+    const marks = ev.time ? [60, 15] : [0];
+    if (now > start.getTime() + 30 * 60000) continue;
+    const passed = marks.filter((b) => now >= start.getTime() - b * 60000);
+    if (!passed.length) continue;
+    const keys = passed.map((b) => `${ev.id}|${ev.date}|${ev.time}|${b}`);
+    const latest = keys[keys.length - 1];
+    if (done.has(latest)) continue;
+    keys.forEach((k) => done.add(k));
+    const mins = Math.round((start.getTime() - now) / 60000);
+    const when = !ev.time ? 'heute' : mins > 0 ? `in ${mins} Minuten (${ev.time} Uhr)` : `jetzt (${ev.time} Uhr)`;
+    API.notify(`⚠ ${ev.name}`, `Alarm-Termin ${when}${ev.desc ? '\n' + ev.desc : ''}`, 'cal');
+  }
+  localStorage.setItem(NOTIFIED_KEY, JSON.stringify([...done].slice(-300)));
+}
+if (API.notify) {
+  setInterval(checkReminders, 30000);
+  setTimeout(checkReminders, 3000);
+  API.onGo?.((page) => go(page));
+}
