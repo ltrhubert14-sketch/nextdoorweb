@@ -48,6 +48,7 @@
 
       <!-- 0) Cockpit: was heute ansteht -->
       <div class="cockpit" id="cockpit"></div>
+      <div id="followups"></div>
       <div id="recap"></div>
 
       <!-- 1) Nächste Termine -->
@@ -137,6 +138,7 @@
           <input class="search" id="saves-search" placeholder="Laden suchen …">
         </div>
       </div>
+      <div id="pstats"></div>
       <p class="muted board-hint pc-only">Karten mit der Maus in die nächste Spalte ziehen · Klick öffnet die Laden-Akte</p>
       <div class="board" id="saves"></div>
     </section>
@@ -208,7 +210,7 @@
           <button class="icon" id="g-back" title="Zurück"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
           <button class="icon" id="g-reload" title="Neu laden"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button>
           <button class="btn sm ghost" id="g-home">Kundencenter</button>
-          <button class="btn sm ghost" id="g-webmail">Webmail</button>
+          <button class="btn sm ghost" id="g-webmail" title="Gmail – dort kommen die goneo-Bestätigungscodes an">✉ Gmail</button>
         </div>
       </div>
       <div class="gpane" id="g-kc"></div>
@@ -221,6 +223,13 @@
       <div class="card narrow" style="margin-bottom:14px">
         <div class="cardhead"><h2>Sync mit Robin (alle Geräte)</h2><span class="muted" id="sync-info"></span></div>
         <div id="login-box"></div>
+      </div>
+      <div class="card narrow pc-only" style="margin-bottom:14px">
+        <div class="cardhead"><h2>Datensicherung &amp; Updates</h2><span class="muted" id="app-version"></span></div>
+        <div id="backup-box" class="muted">…</div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" id="backup-now">Jetzt sichern</button><button class="btn sm ghost" id="backup-open">Backup-Ordner öffnen</button></div>
+        <div id="update-box" class="muted" style="margin-top:14px"></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm ghost" id="update-check">Nach Updates suchen</button></div>
       </div>
       <div class="card narrow pc-only" style="margin-bottom:14px">
         <div class="cardhead"><h2>E-Mail-Konten</h2><span class="muted">nur für Entwürfe – es wird nichts automatisch verschickt</span></div>
@@ -394,5 +403,6 @@
   <script src="mailbox.js"></script>
   <script src="extras.js"></script>
   <script src="goneo.js"></script>
+  <script src="growth.js"></script>
 </body>
 </html>

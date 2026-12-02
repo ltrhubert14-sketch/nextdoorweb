@@ -5,7 +5,7 @@
 (() => {
   if (!API.ftp) return;
   const KC = 'https://kundencenter.goneo.de';
-  const WEBMAIL = 'https://webmail.goneo.de';
+  const WEBMAIL = 'https://mail.google.com/mail/u/0/#inbox'; // Gmail: dort kommen die goneo-Bestätigungscodes an
   let gwv = null, tab = 'kc', cwd = null, cfg = null;
   const kb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(0, Math.round(n / 1024)) + ' KB');
   async function call(fn, ...a) { const r = await API.ftp(fn, ...a); if (!r.ok) throw new Error(r.error); return r.data; }
@@ -32,11 +32,22 @@
     gwv.setAttribute('partition', 'persist:goneo');
     gwv.src = KC;
     $('#g-kc').appendChild(gwv);
+    // Landet man doch auf einer Google-Anmeldeseite: im normalen Browser öffnen (in der App blockt Google)
+    const toBrowser = (e) => {
+      if (/accounts\.google\.com/i.test(e.url)) {
+        API.openExternal('https://mail.google.com');
+        toast('Google erlaubt die Anmeldung nur im Browser – Gmail wurde dort geöffnet');
+        gwv.loadURL(KC);
+      }
+    };
+    gwv.addEventListener('did-navigate', toBrowser);
+    gwv.addEventListener('did-navigate-in-page', toBrowser);
   }
   $('#g-back').onclick = () => gwv && gwv.canGoBack() && gwv.goBack();
   $('#g-reload').onclick = () => gwv && gwv.reload();
   $('#g-home').onclick = () => { ensureKc(); gwv.loadURL(KC); };
-  $('#g-webmail').onclick = () => { ensureKc(); gwv.loadURL(WEBMAIL); };
+  // Google erlaubt die Anmeldung nicht in eingebetteten App-Fenstern -> Gmail im normalen Browser öffnen
+  $('#g-webmail').onclick = () => { API.openExternal(WEBMAIL); toast('Gmail wird in deinem Browser geöffnet'); };
 
   /* ---------- 2) Website-Dateien (FTP) ---------- */
   async function openFtp() {

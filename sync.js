@@ -106,22 +106,40 @@
       meta.lastPull = maxTs;
 
       // 2) Hochladen
-      const ups = [];
+      // Sicherung: online gelöscht wird NUR, was in der App bewusst gelöscht wurde (meta.deleted).
+      // Fehlt ein Eintrag aus anderem Grund, wird er von online zurückgeholt statt gelöscht.
+      meta.deleted = meta.deleted || {};
+      const ups = [], lost = [];
       for (const k of new Set([...local.keys(), ...Object.keys(meta.base)])) {
         const cur = local.get(k);
         const lh = hash(cur && cur.it);
         if (lh === (meta.base[k] ?? null)) continue;
+        if (!cur && !meta.deleted[k]) { lost.push(k); continue; }
         ups.push({ id: k, kind: k.split(':')[0], data: cur ? cur.it : null, deleted: !cur });
       }
+      let restored = 0;
+      for (let i = 0; i < lost.length; i += 200) {
+        const { data, error } = await this.sb.from('items').select('*').in('id', lost.slice(i, i + 200));
+        if (error) throw error;
+        for (const r of data) {
+          if (r.deleted || !KINDS[r.kind]) { delete meta.base[r.id]; continue; }
+          D[KINDS[r.kind]].push(r.data);
+          meta.base[r.id] = hash(r.data);
+          restored++;
+        }
+      }
+      if (restored) console.warn('Sync: ' + restored + ' Eintrag/Einträge wiederhergestellt statt gelöscht');
       for (let i = 0; i < ups.length; i += 500) {
         const chunk = ups.slice(i, i + 500);
         const { error } = await this.sb.from('items').upsert(chunk);
         if (error) throw error;
-        for (const u of chunk) { if (u.deleted) delete meta.base[u.id]; else meta.base[u.id] = hash(u.data); }
+        for (const u of chunk) { if (u.deleted) { delete meta.base[u.id]; delete meta.deleted[u.id]; } else meta.base[u.id] = hash(u.data); }
       }
+      // Lösch-Markierungen aufräumen (Eintrag wieder da, z. B. nach „Rückgängig“)
+      for (const k of Object.keys(meta.deleted)) if (local.has(k) || !(k in meta.base)) delete meta.deleted[k];
       meta.initialized = true;
       meta.lastSync = new Date().toISOString();
-      return { pulled, pushed: ups.length };
+      return { pulled: pulled + restored, pushed: ups.length, restored };
     }
 
     /* ---------- Demos ---------- */

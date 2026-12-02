@@ -46,6 +46,13 @@ const fmtShort = (s) => parseDay(s).toLocaleDateString('de-DE', { day: '2-digit'
 const fmtLong = (s) => parseDay(s).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 const PRIO = { 1: 'Chill', 2: 'Fokus', 3: 'Alarm' };
 
+// Bewusst gelöschte Einträge merken – nur die darf der Sync auch online löschen
+function forget(kind, id) {
+  D._sync = D._sync || {};
+  D._sync.deleted = D._sync.deleted || {};
+  D._sync.deleted[kind + ':' + id] = new Date().toISOString();
+}
+
 // Löschen mit „Rückgängig“ statt vorher nachzufragen
 let undoTimer = null, undoFn = null;
 function undoable(text, apply, revert, rerender) {
@@ -172,7 +179,7 @@ $('#ledger').addEventListener('click', (e) => {
   const item = D.income.find((x) => x.id === id);
   if (editingIncome === id) stopEditIncome();
   undoable(`„${item.note || 'Eintrag'}“ (${eur(item.amount, true)}) gelöscht`,
-    () => { D.income = D.income.filter((x) => x.id !== id); },
+    () => { D.income = D.income.filter((x) => x.id !== id); forget('income', id); },
     () => { D.income.push(item); },
     () => renderHome());
 });
@@ -360,7 +367,7 @@ function renderSteps() {
 function trimDone() {
   const done = D.steps.filter((s) => s.done).sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')));
   const drop = new Set(done.slice(MAX_DONE).map((s) => s.id));
-  if (drop.size) D.steps = D.steps.filter((s) => !drop.has(s.id));
+  if (drop.size) { D.steps = D.steps.filter((s) => !drop.has(s.id)); drop.forEach((id) => forget('step', id)); }
 }
 $('#f-step').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -380,7 +387,7 @@ $('#steps').addEventListener('click', (e) => {
     trimDone();
   } else if (e.target.closest('[data-del]')) {
     undoable(`Step „${s.text}“ gelöscht`,
-      () => { D.steps = D.steps.filter((x) => x !== s); },
+      () => { D.steps = D.steps.filter((x) => x !== s); forget('step', s.id); },
       () => { D.steps.push(s); },
       () => { renderSteps(); renderStats(); });
     return;
@@ -1005,7 +1012,7 @@ $('#ev-del').onclick = () => {
   const ev = editing, idx = D.events.indexOf(ev);
   closeEvent();
   undoable(`Termin „${ev.name}“ gelöscht`,
-    () => { D.events = D.events.filter((x) => x !== ev); },
+    () => { D.events = D.events.filter((x) => x !== ev); forget('event', ev.id); },
     () => { D.events.splice(Math.min(idx, D.events.length), 0, ev); },
     () => { renderCal(); renderHome(); });
 };
@@ -1381,12 +1388,24 @@ $('#login-box').addEventListener('click', async (e) => {
   renderDemos();
   renderLogin();
   // Änderungen vom MCP-Server (Claude meldet fertige Demo) live übernehmen
-  API.onDataChanged?.(async () => {
-    D = await API.load();
-    rerenderAll();
-    toast('Neue Daten von Claude übernommen');
-    scheduleSync();
-  });
+  // Nur die Felder übernehmen, die Claude (MCP) ändert – nie die ganzen Daten ersetzen
+  let mergeAgain = false;
+  async function mergeFromFile() {
+    if (syncing) { mergeAgain = true; setTimeout(mergeFromFile, 1500); return; }
+    mergeAgain = false;
+    const file = await API.load();
+    let changed = 0;
+    for (const fs of file.saves || []) {
+      const s = D.saves.find((x) => x.id === fs.id);
+      if (!s) continue;
+      for (const k of ['demoFile', 'demoId', 'demoDone']) if (fs[k] && fs[k] !== s[k]) { s[k] = fs[k]; changed++; }
+      if (fs.status && STAGE_ORDER[fs.status] > STAGE_ORDER[s.status || 'neu'] && fs.status === 'fertig') {
+        s.status = fs.status; s.history = fs.history || s.history; changed++;
+      }
+    }
+    if (changed) { persist(); rerenderAll(); toast('Neue Demo von Claude übernommen'); scheduleSync(); }
+  }
+  API.onDataChanged?.(() => mergeFromFile());
   API.onDemosChanged?.(() => { renderDemos(); scheduleSync(4000); });
 
   // Sync: beim Start, alle 60 Sekunden, beim Zurückkommen in die App und wenn wieder online

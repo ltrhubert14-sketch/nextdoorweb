@@ -58,6 +58,7 @@
   /* ---------- Neuer Kunde: Konfetti + erste Einnahme eintragen ---------- */
   window.onStatusChanged = async (s, from, to) => {
     if (to !== 'kunde') return;
+    if (!s.kundeSeit) { s.kundeSeit = todayIso(); persist(); }
     confetti();
     const pk = PACKAGES[s.package];
     const v = await ask({
@@ -108,6 +109,8 @@
         ${API.isDesktop ? '<button class="btn sm ghost" data-a="mail">E-Mail-Entwurf</button>' : ''}
         <button class="btn sm ghost" data-a="event">+ Termin</button>
       </div>
+
+      ${window.akteExtras ? window.akteExtras(s) : ''}
 
       <section class="ak-sec">
         <h3>Kontakt</h3>
@@ -192,7 +195,7 @@
     if (a === 'delete') {
       closeAkte();
       const idx = D.saves.indexOf(s);
-      undoable(`„${s.name}“ gelöscht`, () => { D.saves = D.saves.filter((x) => x !== s); },
+      undoable(`„${s.name}“ gelöscht`, () => { D.saves = D.saves.filter((x) => x !== s); forget('save', s.id); },
         () => { D.saves.splice(idx, 0, s); }, () => { renderSaves(); renderStats(); });
     }
   });

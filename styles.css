@@ -563,3 +563,28 @@ select:focus{border-color:var(--neon)}
 .fa{display:flex;gap:10px;justify-content:flex-end}
 .danger-t{color:var(--red)!important}
 .ftphint{margin-top:10px;font-size:12.5px}
+/* ---------- Wachstum ---------- */
+.followups{border-color:rgba(255,210,63,.35)}
+.fulist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.fulist li{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.fu-t{display:flex;flex-direction:column}
+.fu-t b{color:var(--ink)}
+.fu-a{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.fu-a a.btn{text-decoration:none}
+.checklist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.checklist label{flex-direction:row!important;align-items:center;gap:9px!important;font-weight:500!important;color:var(--text)!important;cursor:pointer}
+.checklist input{width:18px;height:18px;accent-color:var(--neon)}
+.abo-info b{color:var(--neon)}
+.akkunde{background:rgba(57,255,106,.04);border:1px solid rgba(57,255,106,.25);border-radius:12px;padding:12px}
+.pstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:10px}
+.pstats div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.pstats b{font-size:22px;color:var(--ink)}
+.pstats b.up{color:var(--neon)}
+.pstats span{font-size:12px;color:var(--soft);line-height:1.3}
+.pcats{margin-bottom:12px;font-size:13px}
+.pcats summary{cursor:pointer;color:var(--neon);font-weight:600}
+.pcats table{margin-top:8px;border-collapse:collapse;min-width:320px}
+.pcats td,.pcats th{padding:5px 12px 5px 0;text-align:left;border-bottom:1px solid var(--line)}
+.pcats th{color:var(--soft);font-weight:600}
+.offok{color:var(--neon);font-weight:600}
+.offno{color:var(--yellow);font-weight:600}
