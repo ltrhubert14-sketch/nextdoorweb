@@ -28,6 +28,10 @@
     woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', pdf: 'application/pdf'
   };
   const mime = (p) => MIME[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+  // Online-Speicher erlaubt nicht alle Zeichen (z. B. Umlaute, #, %, [ ]) in Dateinamen.
+  // Deshalb wird der Speicher-Name umgeschrieben – der echte Dateiname bleibt in „files“ erhalten.
+  const storeKey = (p) => String(p).split('/').map((seg) =>
+    seg.replace(/[^A-Za-z0-9._()\-]/g, (c) => '_' + c.codePointAt(0).toString(16) + '_')).join('/');
 
   async function fetchAll(query) {
     const out = [];
@@ -150,8 +154,8 @@
       // files: [{ path: 'index.html', data: Uint8Array }]
       for (const f of files) {
         const { error } = await this.sb.storage.from(BUCKET)
-          .upload(id + '/' + f.path, new Blob([f.data], { type: mime(f.path) }), { upsert: true, contentType: mime(f.path) });
-        if (error) throw new Error(`Upload ${f.path}: ${error.message}`);
+          .upload(id + '/' + storeKey(f.path), new Blob([f.data], { type: mime(f.path) }), { upsert: true, contentType: mime(f.path) });
+        if (error) throw new Error(`Upload ${id}/${f.path}: ${error.message}`);
       }
       const { error } = await this.sb.from('demos').upsert({
         id, name, files: files.map((f) => f.path), size, modified, deleted: false
@@ -166,7 +170,7 @@
       const { data: row, error: e1 } = await this.sb.from('demos').select('files').eq('id', id).maybeSingle();
       if (e1) throw e1;
       if (!row) return; // war nie online
-      const paths = (row.files || []).map((p) => id + '/' + p);
+      const paths = (row.files || []).map((p) => id + '/' + storeKey(p));
       if (paths.length) {
         const { error } = await this.sb.storage.from(BUCKET).remove(paths);
         if (error) throw new Error('Löschen der Dateien: ' + error.message);
@@ -175,7 +179,7 @@
       if (error) throw error;
     }
     async downloadFile(id, path) {
-      const { data, error } = await this.sb.storage.from(BUCKET).download(id + '/' + path);
+      const { data, error } = await this.sb.storage.from(BUCKET).download(id + '/' + storeKey(path));
       if (error) throw new Error(`Download ${path}: ${error.message}`);
       return data; // Blob
     }

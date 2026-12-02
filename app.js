@@ -789,7 +789,7 @@ async function renderDemos() {
       </div>`;
   };
   if (!demoList.length) {
-    $('#demos').innerHTML = `<div class="bigempty">${API.isDesktop ? 'Noch keine Demos im Ordner.' : 'Noch keine Demos auf diesem Gerät. Melde dich unter <b>Einstellungen</b> an – dann werden alle Demos geladen und sind danach auch offline da.'}</div>`;
+    $('#demos').innerHTML = `<div class="bigempty">${API.isDesktop ? `Im Demo-Ordner wurden keine Demos gefunden:<br><code>${esc(D.settings.demosFolder)}</code><br><br>Die App erwartet dort <b>.html-Dateien</b> oder <b>Ordner mit einer index.html</b>.<br>Falsch ausgewählt? Unter <b>Einstellungen → Demo-Ordner</b> den richtigen Ordner wählen.<br><br><button class="btn sm ghost" id="demos-folder2">Ordner öffnen</button>` : 'Noch keine Demos auf diesem Gerät. Melde dich unter <b>Einstellungen</b> an – dann werden alle Demos geladen und sind danach auch offline da.'}</div>`;
   } else {
     // Gruppen (mehrere Seiten eines Ladens) nebeneinander in einer Box, einzelne Demos normal
     const block = (list) => {
@@ -1244,6 +1244,7 @@ async function syncDemosDesktop() {
   const remote = await SYNC.remoteDemos();
   const byId = new Map(remote.map((r) => [r.id, r]));
   let up = 0, down = 0, removed = 0, catsChanged = false;
+  const failed = [];
   // offline gelöschte Demos jetzt auch online löschen
   for (const id of [...(D._pendingDemoDeletes || [])]) {
     await SYNC.deleteDemo(id);
@@ -1261,10 +1262,17 @@ async function syncDemosDesktop() {
     const newer = !r || r.deleted || new Date(d.modified) - new Date(r.modified || 0) > 2000;
     if (!newer) continue;
     setSyncStatus('busy', `Lade Demo hoch: ${prettyName(d.name)} …`);
-    const files = await API.readDemoFiles(d.file, D.settings.demosFolder);
-    await SYNC.uploadDemo(id, d.name, files, d.modified, d.size);
-    up++;
+    try {
+      const files = await API.readDemoFiles(d.file, D.settings.demosFolder);
+      await SYNC.uploadDemo(id, d.name, files, d.modified, d.size);
+      up++;
+    } catch (err) {
+      // eine kaputte Demo hält die anderen nicht mehr auf
+      failed.push(`${prettyName(d.name)}: ${err.message || err}`);
+      console.warn('Demo-Upload fehlgeschlagen', d.name, err);
+    }
   }
+  if (failed.length) toast('Demo-Upload fehlgeschlagen – ' + failed[0]);
   // Kategorien abgleichen: hier geänderte hochladen, sonst die von online übernehmen
   D.demoCats = D.demoCats || {};
   for (const r of remote) {
@@ -1288,6 +1296,7 @@ async function syncDemosDesktop() {
     down++;
   }
   if (down || removed || catsChanged) renderDemos();
+  if (failed.length) throw new Error(`${failed.length} Demo(s) nicht hochgeladen – ${failed.join(' · ')}`);
   return [up && `${up} Demo(s) hochgeladen`, down && `${down} Demo(s) geladen`, removed && `${removed} Demo(s) entfernt`].filter(Boolean).join(', ');
 }
 
@@ -1467,3 +1476,4 @@ if (API.notify) {
   setTimeout(checkReminders, 3000);
   API.onGo?.((page) => go(page));
 }
+document.addEventListener('click', (e) => { if (e.target.id === 'demos-folder2') API.openFolder(D.settings.demosFolder); });
