@@ -1418,7 +1418,20 @@ $('#login-box').addEventListener('click', async (e) => {
 
   // Handy/iPad: Offline-Modus (Service Worker)
   if (!API.isDesktop && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service Worker:', e));
+    // Neue Version automatisch übernehmen: beim Öffnen nachsehen, bei einem Update einmal neu laden
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return; // allererster Start: nichts neu laden
+      reloading = true;
+      toast('Neue Version – wird geladen …');
+      setTimeout(() => location.reload(), 600);
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+      check();
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    }).catch((e) => console.warn('Service Worker:', e));
   }
 })();
 $('#income-cancel').onclick = stopEditIncome;
