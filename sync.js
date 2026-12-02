@@ -140,6 +140,10 @@
       });
       if (error) throw error;
     }
+    async setDemoCategory(id, category) {
+      const { error } = await this.sb.from('demos').update({ category }).eq('id', id);
+      if (error) throw new Error(error.message);
+    }
     async deleteDemo(id) {
       const { data: row, error: e1 } = await this.sb.from('demos').select('files').eq('id', id).maybeSingle();
       if (e1) throw e1;

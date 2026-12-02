@@ -335,3 +335,12 @@ select:focus{border-color:var(--neon)}
 .demo-close{opacity:0!important;pointer-events:none;transition:opacity .2s}
 .demo-close.show{opacity:.9!important;pointer-events:auto}
 .demo-corner{position:absolute;left:0;bottom:0;width:48px;height:48px;z-index:2;-webkit-touch-callout:none;user-select:none}
+/* Demos: Kategorien */
+.demo-cats{display:flex;gap:6px;flex-wrap:wrap;margin:-6px 0 18px}
+.demo-cats:empty{display:none}
+.catgroup{grid-column:1/-1;font-size:18px;margin:14px 0 -2px;display:flex;align-items:center;gap:8px}
+.catgroup:first-child{margin-top:0}
+.catgroup .muted{font-size:13px;font-weight:600;background:var(--panel2);border-radius:20px;padding:1px 9px}
+.catsel{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--soft)}
+.catsel select{padding:5px 8px;font-size:13px;border-radius:8px;width:auto;flex:1}
+.item .thumb,.item h3{cursor:pointer}

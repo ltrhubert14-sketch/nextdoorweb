@@ -482,6 +482,12 @@ function savePlace(p, announce) {
   if (s) { if (announce) toast(`„${s.name}“ ist schon gespeichert`); return s; }
   s = { id: uid(), name: p.name, url: p.url, created: new Date().toISOString(), status: 'neu' };
   D.saves.unshift(s);
+  // Branche + Website aus Google Maps mitnehmen (für Demo-Kategorien und E-Mail-Suche)
+  if (wv && wv !== 'none') {
+    wv.executeJavaScript(`({cat:(document.querySelector('button[jsaction*="category"]')||{}).textContent||'',web:(document.querySelector('a[data-item-id="authority"]')||{}).href||''})`)
+      .then((r) => { if (r.cat) s.mapsCategory = r.cat.trim(); if (r.web) s.website = r.web; persist(); })
+      .catch(() => {});
+  }
   persist(); renderSaves(); renderStats();
   $('#cnt-saves').textContent = D.saves.length;
   if (announce) toast(`„${s.name}“ gespeichert`);
@@ -569,29 +575,118 @@ $('#saves').addEventListener('click', async (e) => {
 });
 
 /* ================= DEMOS ================= */
+/* --- Kategorien (Branchen) --- */
+const DEMO_CATS = [
+  ['barbershops', 'Barbershops', /barber/],
+  ['friseure', 'Friseure', /fris(eu|ö|oe)r|hair|coiffeur|haar|salon/],
+  ['restaurants', 'Restaurants', /restaurant|pizz|grill|kebab|d(ö|oe)ner|sushi|bistro|imbiss|trattoria|ristorante|burger|steak|asia|gastst(ä|ae)tte|brauhaus/],
+  ['cafes', 'Cafés & Bars', /caf(e|é)|kaffee|coffee|r(oe|ö)st|\bbar\b|bar$|lounge|shisha|eis(diele|caf)/],
+  ['baeckereien', 'Bäckereien', /b(ä|ae)cker|bakery|konditor/],
+  ['kosmetik', 'Kosmetik & Nägel', /kosmetik|beauty|nagel|n(ä|ae)gel|nail|wax|lash|massage|spa\b|tattoo/],
+  ['werkstaetten', 'Werkstätten & Fahrrad', /werkstatt|kfz|autohaus|\bauto|reifen|fahrrad|\brad|bike/],
+  ['handwerk', 'Handwerk', /handwerk|maler|elektr|sanit(ä|ae)r|dach|tischler|schreiner|fliesen|garten|heizung|bau/],
+  ['fitness', 'Fitness & Gesundheit', /fitness|gym|physio|yoga|praxis|therap|zahn|arzt/],
+  ['handel', 'Läden & Handel', /laden|shop|boutique|blumen|florist|kiosk|markt|optik|juwel/],
+  ['sonstige', 'Sonstige', null]
+];
+const CAT_LABEL = Object.fromEntries(DEMO_CATS.map(([k, l]) => [k, l]));
+function guessCat(text) {
+  const t = String(text || '').toLowerCase();
+  for (const [k, , re] of DEMO_CATS) if (re && re.test(t)) return k;
+  return null;
+}
+function demoCat(d) {
+  const id = d.id || NDWSync.slug(d.name);
+  if (API.isDesktop && D.demoCats && D.demoCats[id]) return D.demoCats[id];
+  if (d.category && CAT_LABEL[d.category]) return d.category;
+  const save = D.saves.find((s) => demoIdOf(s) === id);
+  return (save && (guessCat(save.mapsCategory) || guessCat(save.name))) || guessCat(d.name) || 'sonstige';
+}
+let demoCatFilter = 'alle';
+async function setDemoCat(d, cat) {
+  const id = d.id || NDWSync.slug(d.name);
+  if (API.isDesktop) {
+    D.demoCats = { ...(D.demoCats || {}), [id]: cat };
+    D.demoCatsDirty = [...new Set([...(D.demoCatsDirty || []), id])];
+    await API.save(D);
+    scheduleSync(800);
+  } else {
+    const meta = JSON.parse(localStorage.getItem(DEMO_META_KEY) || '{}');
+    if (meta[id]) { meta[id].category = cat; localStorage.setItem(DEMO_META_KEY, JSON.stringify(meta)); }
+    if (SYNC?.configured && await SYNC.user()) SYNC.setDemoCategory(id, cat).catch((e) => toast('Kategorie nicht gespeichert: ' + e.message));
+  }
+  renderDemos();
+}
+
 let demoList = [];
 async function renderDemos() {
   const res = await API.listDemos(D.settings.demosFolder);
-  demoList = res.demos;
+  demoList = res.demos.map((d) => ({ ...d, cat: demoCat(d) }));
   $('#demos-path').textContent = '📁 ' + res.folder + (res.exists ? '' : '  (Ordner gibt es noch nicht)');
   $('#cnt-demos').textContent = demoList.length || '';
+
+  // Kategorie-Knöpfe mit Anzahl
+  const counts = {};
+  demoList.forEach((d) => (counts[d.cat] = (counts[d.cat] || 0) + 1));
+  if (demoCatFilter !== 'alle' && !counts[demoCatFilter]) demoCatFilter = 'alle';
+  $('#demo-cats').innerHTML = demoList.length
+    ? `<button class="chip ${demoCatFilter === 'alle' ? 'on' : ''}" data-dcat="alle">Alle (${demoList.length})</button>` +
+      DEMO_CATS.filter(([k]) => counts[k]).map(([k, l]) => `<button class="chip ${demoCatFilter === k ? 'on' : ''}" data-dcat="${k}">${esc(l)} (${counts[k]})</button>`).join('')
+    : '';
+
   const fileUrl = (p) => 'file:///' + encodeURI(p.replace(/\\/g, '/')).replace(/#/g, '%23');
-  $('#demos').innerHTML = demoList.length
-    ? demoList.map((d, i) => `<div class="item" data-i="${i}">
-        <div class="thumb"><iframe src="${esc(d.url || fileUrl(d.file))}" loading="lazy" sandbox="allow-same-origin" tabindex="-1"></iframe></div>
+  const card = (d) => {
+    const i = demoList.indexOf(d);
+    // Handy/iPad: Vorschau wird gleich aus dem Offline-Speicher gefüllt (srcdoc) – sonst zeigt Safari „404“
+    const frame = API.isDesktop
+      ? `<iframe src="${esc(fileUrl(d.file))}" loading="lazy" sandbox="allow-same-origin" tabindex="-1"></iframe>`
+      : `<iframe data-cache="${esc(d.url)}" sandbox="allow-same-origin" tabindex="-1"></iframe>`;
+    return `<div class="item" data-i="${i}">
+        <div class="thumb">${frame}</div>
         <h3>${esc(prettyName(d.name))}</h3>
         <div class="meta">${d.modified ? new Date(d.modified).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' : ''}${Math.max(1, Math.round((d.size || 0) / 1024))} KB</div>
+        <label class="catsel">Kategorie <select data-setcat>${DEMO_CATS.map(([k, l]) => `<option value="${k}" ${k === d.cat ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         <div class="acts"><button class="btn sm" data-open>Öffnen</button><button class="btn sm ghost pc-only" data-show>Im Ordner zeigen</button>
           <div class="grow"></div><button class="x pc-only" data-deldemo title="Demo überall löschen">×</button></div>
-      </div>`).join('')
-    : `<div class="bigempty">${API.isDesktop ? 'Noch keine Demos im Ordner.' : 'Noch keine Demos auf diesem Gerät. Melde dich unter <b>Einstellungen</b> an – dann werden alle Demos geladen und sind danach auch offline da.'}</div>`;
+      </div>`;
+  };
+  if (!demoList.length) {
+    $('#demos').innerHTML = `<div class="bigempty">${API.isDesktop ? 'Noch keine Demos im Ordner.' : 'Noch keine Demos auf diesem Gerät. Melde dich unter <b>Einstellungen</b> an – dann werden alle Demos geladen und sind danach auch offline da.'}</div>`;
+  } else if (demoCatFilter === 'alle') {
+    $('#demos').innerHTML = DEMO_CATS.filter(([k]) => counts[k]).map(([k, l]) =>
+      `<h2 class="catgroup">${esc(l)} <span class="muted">${counts[k]}</span></h2>` + demoList.filter((d) => d.cat === k).map(card).join('')).join('');
+  } else {
+    $('#demos').innerHTML = demoList.filter((d) => d.cat === demoCatFilter).map(card).join('');
+  }
+  if (!API.isDesktop) fillThumbsFromCache();
 }
+async function fillThumbsFromCache() {
+  if (!('caches' in window)) return;
+  const cache = await caches.open('ndw-demos');
+  for (const f of $$('#demos iframe[data-cache]')) {
+    const res = await cache.match(new URL(f.dataset.cache, location.href).href);
+    if (res) f.srcdoc = await res.text();
+  }
+}
+$('#demo-cats').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-dcat]')?.dataset.dcat;
+  if (!c) return;
+  demoCatFilter = c; renderDemos();
+});
+$('#demos').addEventListener('change', (e) => {
+  const sel = e.target.closest('[data-setcat]'); if (!sel) return;
+  const d = demoList[sel.closest('.item').dataset.i];
+  setDemoCat(d, sel.value);
+  toast(`„${prettyName(d.name)}“ → ${CAT_LABEL[sel.value]}`);
+});
 const prettyName = (n) => n.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 $('#demos').addEventListener('click', (e) => {
   const card = e.target.closest('.item'); if (!card) return;
   const d = demoList[card.dataset.i];
+  if (e.target.closest('.catsel')) return; // Kategorie-Auswahl, nicht öffnen
   if (e.target.closest('[data-deldemo]')) { deleteDemo(d); return; }
   if (e.target.closest('[data-show]')) API.showFile(d.file);
+  else if (!e.target.closest('[data-open], .thumb, h3')) return;
   else if (API.isDesktop) API.openDemo(d.file);
   else openDemoOverlay(d.url);
 });
@@ -647,15 +742,22 @@ function openDemoOverlay(url) {
       doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDemoOverlay(); });
     } catch {}
   };
-  fr.src = url;
   ov.hidden = false;
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) { fr.removeAttribute('srcdoc'); fr.src = url; return closeHintOnce(); }
+  // Offline-Modus (noch) nicht aktiv -> Demo direkt aus dem Speicher anzeigen statt „404“
+  caches.open('ndw-demos').then((c) => c.match(new URL(url, location.href).href)).then(async (res) => {
+    if (res) { fr.removeAttribute('src'); fr.srcdoc = await res.text(); } else fr.src = url;
+  }).catch(() => { fr.src = url; });
+  closeHintOnce();
+}
+function closeHintOnce() {
   if (!sessionStorage.getItem('ndw-close-hint')) {
     sessionStorage.setItem('ndw-close-hint', '1');
     toast('Schließen: mit 3 Fingern tippen oder unten links lange drücken');
   }
 }
 function closeDemoOverlay() {
-  $('#demo-overlay').hidden = true; $('#demo-frame').src = 'about:blank'; $('#demo-close').classList.remove('show');
+  $('#demo-overlay').hidden = true; $('#demo-frame').removeAttribute('srcdoc'); $('#demo-frame').src = 'about:blank'; $('#demo-close').classList.remove('show');
 }
 $('#demo-close').onclick = closeDemoOverlay;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#demo-overlay').hidden) closeDemoOverlay(); });
@@ -979,7 +1081,7 @@ async function syncDemosDesktop() {
   const local = (await API.listDemos(D.settings.demosFolder)).demos;
   const remote = await SYNC.remoteDemos();
   const byId = new Map(remote.map((r) => [r.id, r]));
-  let up = 0, down = 0, removed = 0;
+  let up = 0, down = 0, removed = 0, catsChanged = false;
   // offline gelöschte Demos jetzt auch online löschen
   for (const id of [...(D._pendingDemoDeletes || [])]) {
     await SYNC.deleteDemo(id);
@@ -1001,6 +1103,19 @@ async function syncDemosDesktop() {
     await SYNC.uploadDemo(id, d.name, files, d.modified, d.size);
     up++;
   }
+  // Kategorien abgleichen: hier geänderte hochladen, sonst die von online übernehmen
+  D.demoCats = D.demoCats || {};
+  for (const r of remote) {
+    if (r.deleted) continue;
+    if ((D.demoCatsDirty || []).includes(r.id)) {
+      try { await SYNC.setDemoCategory(r.id, D.demoCats[r.id]); } catch (e) { if (/category/.test(e.message)) throw new Error('In Supabase fehlt die Spalte „category“ – bitte das SQL aus supabase/setup.sql nochmal ausführen.'); throw e; }
+      D.demoCatsDirty = D.demoCatsDirty.filter((x) => x !== r.id);
+    } else if (r.category && r.category !== D.demoCats[r.id]) {
+      D.demoCats[r.id] = r.category;
+      catsChanged = true;
+    }
+  }
+  await API.save(D);
   const localIds = new Set(local.map((d) => NDWSync.slug(d.name)));
   for (const r of remote) {
     if (r.deleted || localIds.has(r.id)) continue;
@@ -1010,7 +1125,7 @@ async function syncDemosDesktop() {
     await API.writeDemo(D.settings.demosFolder, r.name, files, r.modified);
     down++;
   }
-  if (down || removed) renderDemos();
+  if (down || removed || catsChanged) renderDemos();
   return [up && `${up} Demo(s) hochgeladen`, down && `${down} Demo(s) geladen`, removed && `${removed} Demo(s) entfernt`].filter(Boolean).join(', ');
 }
 
@@ -1024,13 +1139,19 @@ async function syncDemosDevice() {
   for (const r of remote) {
     const m = meta[r.id];
     if (m && m.updated === r.updated_at) continue;
+    if (m && m.modified === r.modified && JSON.stringify(m.files) === JSON.stringify(r.files)) {
+      // nur Name/Kategorie geändert -> Dateien nicht neu laden
+      Object.assign(m, { name: r.name, category: r.category || null, updated: r.updated_at });
+      localStorage.setItem(DEMO_META_KEY, JSON.stringify(meta));
+      continue;
+    }
     setSyncStatus('busy', `Lade Demo: ${prettyName(r.name)} …`);
     for (const p of r.files) {
       const blob = await SYNC.downloadFile(r.id, p);
       await cache.put(new URL(`demo/${r.id}/${p}`, location.href).href,
         new Response(blob, { headers: { 'Content-Type': NDWSync.mime(p) } }));
     }
-    meta[r.id] = { name: r.name, files: r.files, size: r.size, modified: r.modified, updated: r.updated_at };
+    meta[r.id] = { name: r.name, files: r.files, size: r.size, modified: r.modified, updated: r.updated_at, category: r.category || null };
     localStorage.setItem(DEMO_META_KEY, JSON.stringify(meta));
     fresh.push(r.id);
   }
