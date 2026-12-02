@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: file:; frame-src 'self' file: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co">
+  <title>NextDoorWeb</title>
+  <meta name="theme-color" content="#050605">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NextDoorWeb">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 40 52" aria-hidden="true"><path d="M5 49V11a7 7 0 0 1 7-7h16a7 7 0 0 1 7 7v38" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/><rect x="11" y="13" width="13" height="2.8" rx="1.4" fill="currentColor" opacity=".45"/><rect x="13.5" y="19" width="9" height="2.8" rx="1.4" class="g"/><rect x="13.5" y="25" width="13" height="2.8" rx="1.4" fill="currentColor" opacity=".45"/><rect x="11" y="31" width="8" height="2.8" rx="1.4" class="g"/><rect x="11" y="37" width="11" height="2.8" rx="1.4" fill="currentColor" opacity=".45"/><circle cx="29.2" cy="33" r="2.6" class="g"/></svg>
+      <span class="wm">NextDoor<span>Web</span></span>
+    </div>
+  </header>
+
+  <nav class="side" id="nav">
+    <button data-page="home" class="act"><svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5"/></svg>Home</button>
+    <button data-page="work" class="work pc-only"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Work Time</button>
+    <button data-page="saves"><svg viewBox="0 0 24 24"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg>Saves<span class="count" id="cnt-saves"></span></button>
+    <button data-page="demos"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>Demos<span class="count" id="cnt-demos"></span></button>
+    <button data-page="cal"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Kalender</button>
+    <div class="grow"></div>
+    <button class="syncstat off" id="sync-status" data-page="settings" title="Sync-Status"><i></i><span>Sync …</span></button>
+    <button data-page="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>Einstellungen</button>
+  </nav>
+
+  <main id="main">
+    <!-- HOME -->
+    <section class="page act" id="page-home">
+      <div class="pagehead">
+        <div>
+          <p class="eyebrow" id="today"></p>
+          <h1>Hey Berry &amp; Robin</h1>
+        </div>
+        <button class="btn work-btn pc-only" data-go="work"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>WORK TIME</button>
+      </div>
+
+      <div class="stats" id="stats"></div>
+
+      <div class="grid-home">
+        <div class="card chart-card">
+          <div class="cardhead">
+            <h2>Einkommen</h2>
+            <div class="legend"><span class="up">Gewinn</span><span class="down">Verlust</span></div>
+          </div>
+          <div class="chart-wrap"><canvas id="chart"></canvas><div class="tip" id="tip"></div></div>
+        </div>
+
+        <div class="card">
+          <div class="cardhead"><h2>Gewinn / Verlust eintragen</h2></div>
+          <form id="f-income" class="form">
+            <div class="seg" id="seg-type">
+              <button type="button" data-v="plus" class="on plus">+ Einnahme</button>
+              <button type="button" data-v="minus" class="minus">− Ausgabe</button>
+            </div>
+            <label>Betrag in €<input name="amount" inputmode="decimal" placeholder="z. B. 499" required autocomplete="off"></label>
+            <label>Wofür?<input name="note" placeholder="z. B. Website Dindar Barbershop" autocomplete="off"></label>
+            <label>Datum<input name="date" type="date" required></label>
+            <button class="btn" type="submit">Eintragen</button>
+          </form>
+          <div class="ledger" id="ledger"></div>
+        </div>
+
+        <div class="card">
+          <div class="cardhead"><h2>Next Steps</h2><span class="muted" id="steps-left"></span></div>
+          <form id="f-step" class="addrow">
+            <input name="text" placeholder="Neuer Schritt …" autocomplete="off">
+            <button class="btn sm" type="submit">+</button>
+          </form>
+          <ul class="steps" id="steps"></ul>
+        </div>
+
+        <div class="card">
+          <div class="cardhead"><h2>Nächste Termine</h2><button class="link" data-go="cal">Kalender →</button></div>
+          <ul class="evlist" id="home-events"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- WORK TIME -->
+    <section class="page" id="page-work">
+      <div class="worktool">
+        <div class="navbtns">
+          <button class="icon" id="wv-back" title="Zurück"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button class="icon" id="wv-fwd" title="Vor"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button class="icon" id="wv-reload" title="Neu laden"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button>
+          <button class="icon" id="wv-home" title="Zum Start-Ort"><svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5"/></svg></button>
+        </div>
+        <div class="linkbar" id="linkbar">
+          <div class="placeinfo">
+            <strong id="place-name">Kein Laden ausgewählt</strong>
+            <span id="place-url">Klick auf der Karte auf ein Unternehmen – dann erscheint hier sein Link.</span>
+          </div>
+          <button class="btn sm ghost" id="btn-copy" disabled><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Link kopieren</button>
+          <div class="menuwrap">
+            <button class="icon dots" id="btn-dots" disabled title="Optionen"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></button>
+            <div class="menu" id="dots-menu">
+              <button data-act="save"><svg viewBox="0 0 24 24"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg>Speichern</button>
+              <button data-act="demo"><svg viewBox="0 0 24 24"><path d="m12 3 2.2 5.6L20 9l-4.5 3.8L17 19l-5-3.2L7 19l1.5-6.2L4 9l5.8-.4Z"/></svg>Demo bauen lassen</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mapholder" id="mapholder"></div>
+    </section>
+
+    <!-- SAVES -->
+    <section class="page" id="page-saves">
+      <div class="pagehead">
+        <div><p class="eyebrow">Gespeicherte Läden</p><h1>Saves</h1></div>
+        <input class="search" id="saves-search" placeholder="Suchen …">
+      </div>
+      <div class="cards" id="saves"></div>
+    </section>
+
+    <!-- DEMOS -->
+    <section class="page" id="page-demos">
+      <div class="pagehead">
+        <div><p class="eyebrow">Fertige Demo-Seiten</p><h1>Demos</h1></div>
+        <div class="row">
+          <button class="btn sm ghost" id="demos-refresh">Aktualisieren</button>
+          <button class="btn sm ghost pc-only" id="demos-folder">Ordner öffnen</button>
+        </div>
+      </div>
+      <p class="muted folderline" id="demos-path"></p>
+      <div class="cards demos" id="demos"></div>
+    </section>
+
+    <!-- KALENDER -->
+    <section class="page" id="page-cal">
+      <div class="pagehead">
+        <div><p class="eyebrow">Termine</p><h1 id="cal-title">Kalender</h1></div>
+        <div class="row">
+          <button class="icon" id="cal-prev" title="Voriger Monat"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button class="btn sm ghost" id="cal-today">Heute</button>
+          <button class="icon" id="cal-next" title="Nächster Monat"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button class="btn sm ghost" id="cal-all">Termine anzeigen</button>
+          <button class="btn sm" id="cal-add">+ Termin</button>
+        </div>
+      </div>
+      <div class="calgrid">
+        <div class="card month">
+          <div class="wdays"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>
+          <div class="days" id="days"></div>
+          <div class="prio-legend"><span class="p1">Chill</span><span class="p2">Fokus</span><span class="p3">Alarm</span></div>
+        </div>
+        <div class="card daypanel">
+          <div class="cardhead"><h2 id="day-title"></h2></div>
+          <ul class="evlist big" id="day-events"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- EINSTELLUNGEN -->
+    <section class="page" id="page-settings">
+      <div class="pagehead"><div><p class="eyebrow">App</p><h1>Einstellungen</h1></div></div>
+      <div class="card narrow" style="margin-bottom:14px">
+        <div class="cardhead"><h2>Sync mit Robin (alle Geräte)</h2><span class="muted" id="sync-info"></span></div>
+        <div id="login-box"></div>
+      </div>
+      <div class="card narrow pc-only">
+        <form id="f-settings" class="form">
+          <label>Demo-Ordner
+            <div class="addrow"><input name="demosFolder" readonly><button type="button" class="btn sm ghost" id="pick-folder">Ändern</button></div>
+          </label>
+          <label>Arbeitsordner für neue Claude-Chats
+            <div class="addrow"><input name="claudeFolder" readonly><button type="button" class="btn sm ghost" id="pick-claude">Ändern</button></div>
+          </label>
+          <label>Start-Ort für Work Time<input name="startPlace" placeholder="z. B. Merzenich"></label>
+          <label>Prompt für „Demo bauen“ <span class="muted">({name}, {link} und {folder} werden ersetzt)</span>
+            <textarea name="promptTemplate" rows="7"></textarea>
+          </label>
+          <button class="btn" type="submit">Speichern</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal" id="modal" hidden>
+    <div class="sheet">
+      <form id="f-event" class="form">
+        <h2 id="ev-title">Neuer Termin</h2>
+        <label>Name / Termin<input name="name" required placeholder="z. B. Demo zeigen bei Dindar" autocomplete="off"></label>
+        <div class="two">
+          <label>Datum<input name="date" type="date" required></label>
+          <label>Uhrzeit<input name="time" type="time"></label>
+        </div>
+        <label>Beschreibung<textarea name="desc" rows="3" placeholder="Was ist zu tun?"></textarea></label>
+        <div>
+          <span class="lbl">Wichtigkeit</span>
+          <div class="seg prio" id="seg-prio">
+            <button type="button" data-v="1" class="p1">Chill</button>
+            <button type="button" data-v="2" class="p2">Fokus</button>
+            <button type="button" data-v="3" class="p3">Alarm</button>
+          </div>
+        </div>
+        <div class="row end">
+          <button type="button" class="btn sm danger" id="ev-del">Löschen</button>
+          <div class="grow"></div>
+          <button type="button" class="btn sm ghost" id="ev-cancel">Abbrechen</button>
+          <button type="submit" class="btn sm">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="demo-overlay" id="demo-overlay" hidden>
+    <iframe id="demo-frame" title="Demo"></iframe>
+    <button class="demo-close" id="demo-close" aria-label="Demo schließen">×</button>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="config.js"></script>
+  <script src="vendor/supabase.js"></script>
+  <script src="sync.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

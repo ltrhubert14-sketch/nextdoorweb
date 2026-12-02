@@ -1,0 +1,151 @@
+/* NextDoorWeb – Sync mit Supabase (gleich für PC-App und Handy-App)
+   Prinzip: Jeder Eintrag (Step, Einnahme, Save, Termin) ist eine eigene Zeile in der Tabelle "items".
+   Wir merken uns pro Eintrag, wie er beim letzten Abgleich aussah ("base"). Hat sich lokal etwas
+   geändert, wird es hochgeladen; hat sich nur online etwas geändert, wird es übernommen. */
+'use strict';
+(function () {
+  const KINDS = { step: 'steps', income: 'income', save: 'saves', event: 'events' };
+  const BUCKET = 'demos';
+
+  // Objekt immer gleich in Text umwandeln (Schlüssel sortiert), damit Vergleiche stimmen
+  function stable(v) {
+    if (v === null || typeof v !== 'object') return JSON.stringify(v);
+    if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+    return '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort()
+      .map((k) => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
+  }
+  const hash = (o) => (o == null ? null : stable(o));
+
+  function slug(s) {
+    return String(s).toLowerCase()
+      .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'demo';
+  }
+  const MIME = {
+    html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
+    js: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png',
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', ico: 'image/x-icon',
+    woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', pdf: 'application/pdf'
+  };
+  const mime = (p) => MIME[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+
+  async function fetchAll(query) {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await query().range(from, from + 999);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < 1000) return out;
+    }
+  }
+
+  class Sync {
+    constructor(cfg) {
+      this.configured = !!(cfg && cfg.supabaseUrl && cfg.supabaseKey && window.supabase);
+      if (this.configured) {
+        this.sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
+          auth: { persistSession: true, autoRefreshToken: true, storageKey: 'ndw-auth' }
+        });
+      }
+    }
+
+    async user() {
+      if (!this.configured) return null;
+      const { data } = await this.sb.auth.getSession();
+      return (data && data.session && data.session.user) || null;
+    }
+    async signIn(email, password) {
+      const { error } = await this.sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    }
+    async signOut() { if (this.configured) await this.sb.auth.signOut(); }
+
+    /* ---------- Einträge abgleichen ---------- */
+    async syncItems(D) {
+      const meta = D._sync || (D._sync = {});
+      meta.base = meta.base || {};
+      const firstSync = !meta.initialized; // beim allerersten Mal gewinnt, was online schon steht
+
+      const local = new Map();
+      for (const [kind, key] of Object.entries(KINDS)) {
+        D[key] = D[key] || [];
+        for (const it of D[key]) local.set(kind + ':' + it.id, { kind, it });
+      }
+
+      // 1) Holen
+      const since = meta.lastPull ? new Date(new Date(meta.lastPull).getTime() - 5000).toISOString() : null;
+      const rows = await fetchAll(() => {
+        let q = this.sb.from('items').select('*').order('updated_at', { ascending: true });
+        return since ? q.gt('updated_at', since) : q;
+      });
+      let pulled = 0;
+      let maxTs = meta.lastPull || null;
+      for (const r of rows) {
+        if (!maxTs || new Date(r.updated_at) > new Date(maxTs)) maxTs = r.updated_at;
+        if (!KINDS[r.kind]) continue;
+        const cur = local.get(r.id);
+        const lh = hash(cur && cur.it);
+        const bh = meta.base[r.id] ?? null;
+        if (lh !== bh && !firstSync) continue; // hier lokal geändert -> lokale Version gewinnt
+        const rh = r.deleted ? null : hash(r.data);
+        if (rh === lh) { if (rh === null) delete meta.base[r.id]; else meta.base[r.id] = rh; continue; }
+        const arr = D[KINDS[r.kind]];
+        const localId = r.id.slice(r.kind.length + 1);
+        const idx = arr.findIndex((x) => String(x.id) === localId);
+        if (r.deleted) {
+          if (idx >= 0) arr.splice(idx, 1);
+          local.delete(r.id);
+          delete meta.base[r.id];
+        } else {
+          if (idx >= 0) arr[idx] = r.data; else arr.push(r.data);
+          local.set(r.id, { kind: r.kind, it: r.data });
+          meta.base[r.id] = rh;
+        }
+        pulled++;
+      }
+      meta.lastPull = maxTs;
+
+      // 2) Hochladen
+      const ups = [];
+      for (const k of new Set([...local.keys(), ...Object.keys(meta.base)])) {
+        const cur = local.get(k);
+        const lh = hash(cur && cur.it);
+        if (lh === (meta.base[k] ?? null)) continue;
+        ups.push({ id: k, kind: k.split(':')[0], data: cur ? cur.it : null, deleted: !cur });
+      }
+      for (let i = 0; i < ups.length; i += 500) {
+        const chunk = ups.slice(i, i + 500);
+        const { error } = await this.sb.from('items').upsert(chunk);
+        if (error) throw error;
+        for (const u of chunk) { if (u.deleted) delete meta.base[u.id]; else meta.base[u.id] = hash(u.data); }
+      }
+      meta.initialized = true;
+      meta.lastSync = new Date().toISOString();
+      return { pulled, pushed: ups.length };
+    }
+
+    /* ---------- Demos ---------- */
+    async remoteDemos() {
+      return fetchAll(() => this.sb.from('demos').select('*').order('name'));
+    }
+    async uploadDemo(id, name, files, modified, size) {
+      // files: [{ path: 'index.html', data: Uint8Array }]
+      for (const f of files) {
+        const { error } = await this.sb.storage.from(BUCKET)
+          .upload(id + '/' + f.path, new Blob([f.data], { type: mime(f.path) }), { upsert: true, contentType: mime(f.path) });
+        if (error) throw new Error(`Upload ${f.path}: ${error.message}`);
+      }
+      const { error } = await this.sb.from('demos').upsert({
+        id, name, files: files.map((f) => f.path), size, modified, deleted: false
+      });
+      if (error) throw error;
+    }
+    async downloadFile(id, path) {
+      const { data, error } = await this.sb.storage.from(BUCKET).download(id + '/' + path);
+      if (error) throw new Error(`Download ${path}: ${error.message}`);
+      return data; // Blob
+    }
+  }
+
+  window.NDWSync = { Sync, slug, mime, hash };
+})();
