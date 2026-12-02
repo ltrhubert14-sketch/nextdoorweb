@@ -458,9 +458,16 @@ function placeFromUrl(url, title) {
 const CATS = ['Friseure', 'Barbershops', 'Cafés', 'Restaurants', 'Bäckereien', 'Kosmetikstudios', 'Nagelstudios', 'Autowerkstätten', 'Handwerker', 'Fitnessstudios', 'Physiotherapie', 'Blumenläden'];
 $('#cats').innerHTML = CATS.map((c) => `<button class="chip" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
 $('#cats').addEventListener('click', (e) => {
-  const c = e.target.closest('[data-cat]')?.dataset.cat;
-  if (!c || !wv || wv === 'none') return;
-  $$('#cats .chip').forEach((b) => b.classList.toggle('on', b.dataset.cat === c));
+  const chip = e.target.closest('[data-cat]');
+  if (!chip || !wv || wv === 'none') return;
+  // nochmal auf die aktive Branche klicken = Filter aus, wieder alles zeigen
+  if (chip.classList.contains('on')) {
+    chip.classList.remove('on');
+    wv.loadURL(startUrl());
+    return;
+  }
+  const c = chip.dataset.cat;
+  $$('#cats .chip').forEach((b) => b.classList.toggle('on', b === chip));
   wv.loadURL('https://www.google.com/maps/search/' + encodeURIComponent(`${c} in ${D.settings.startPlace || 'Merzenich'}`) + '?hl=de');
 });
 const placeKey = (u) => (/\/maps\/place\/([^/@?]+)/.exec(u || '') || [])[1] || u;
@@ -471,8 +478,10 @@ function updatePlaceBadge() {
   if (!s) { b.hidden = true; return; }
   b.hidden = false;
   b.className = 'placebadge ' + s.status;
-  b.textContent = s.status === 'neu' ? '★ Schon gespeichert' : '● ' + (STATUS[s.status] || 'In der Pipeline');
+  b.textContent = (s.status === 'neu' ? '★ In Pipeline' : '● ' + (STATUS[s.status] || 'In der Pipeline')) + ' · Akte öffnen';
+  b.dataset.id = s.id;
 }
+$('#place-badge').addEventListener('click', (e) => { e.stopPropagation(); const id = e.currentTarget.dataset.id; if (id) openAkte(id); });
 
 function onMapUrl(url, title) {
   current = placeFromUrl(url, title);
@@ -495,10 +504,31 @@ $('#dots-menu').addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (!act || !current) return;
   $('#dots-menu').classList.remove('open');
+  const existed = !!findSave(current);
   const s = savePlace(current, act === 'save');
+  if (act === 'akte') {
+    if (!existed) toast(`„${s.name}“ in die Pipeline aufgenommen`);
+    fillFromMaps(s).then(() => openAkte(s.id));
+  }
   if (act === 'demo') requestDemo(s);
   if (act === 'mail') openMail(s, true);
 });
+
+// Branche, Website und Telefon aus der offenen Google-Maps-Seite übernehmen (nur leere Felder füllen)
+async function fillFromMaps(s) {
+  if (!wv || wv === 'none') return;
+  try {
+    const r = await wv.executeJavaScript(`({
+      cat: (document.querySelector('button[jsaction*="category"]') || {}).textContent || '',
+      web: (document.querySelector('a[data-item-id="authority"]') || {}).href || '',
+      tel: ((document.querySelector('[data-item-id^="phone:tel:"]') || {}).dataset || {}).itemId || ''
+    })`);
+    if (r.cat && !s.mapsCategory) s.mapsCategory = r.cat.trim();
+    if (r.web && !s.website) s.website = r.web;
+    if (r.tel && !s.phone) s.phone = r.tel.replace('phone:tel:', '');
+    persist(); renderSaves();
+  } catch {}
+}
 
 function savePlace(p, announce) {
   const key = (u) => (/\/maps\/place\/([^/@?]+)/.exec(u) || [])[1] || u;
@@ -506,12 +536,7 @@ function savePlace(p, announce) {
   if (s) { if (announce) toast(`„${s.name}“ ist schon gespeichert`); return s; }
   s = { id: uid(), name: p.name, url: p.url, created: new Date().toISOString(), status: 'neu' };
   D.saves.unshift(s);
-  // Branche + Website aus Google Maps mitnehmen (für Demo-Kategorien und E-Mail-Suche)
-  if (wv && wv !== 'none') {
-    wv.executeJavaScript(`({cat:(document.querySelector('button[jsaction*="category"]')||{}).textContent||'',web:(document.querySelector('a[data-item-id="authority"]')||{}).href||''})`)
-      .then((r) => { if (r.cat) s.mapsCategory = r.cat.trim(); if (r.web) s.website = r.web; persist(); })
-      .catch(() => {});
-  }
+  fillFromMaps(s);
   persist(); renderSaves(); renderStats();
   $('#cnt-saves').textContent = D.saves.length;
   if (announce) toast(`„${s.name}“ gespeichert`);
@@ -658,10 +683,26 @@ const DEMO_CATS = [
   ['kosmetik', 'Kosmetik & Nägel', /kosmetik|beauty|nagel|n(ä|ae)gel|nail|wax|lash|massage|spa\b|tattoo/],
   ['werkstaetten', 'Werkstätten & Fahrrad', /werkstatt|kfz|autohaus|\bauto|reifen|fahrrad|\brad|bike/],
   ['handwerk', 'Handwerk', /handwerk|maler|elektr|sanit(ä|ae)r|dach|tischler|schreiner|fliesen|garten|heizung|bau/],
-  ['fitness', 'Fitness & Gesundheit', /fitness|gym|physio|yoga|praxis|therap|zahn|arzt/],
-  ['handel', 'Läden & Handel', /laden|shop|boutique|blumen|florist|kiosk|markt|optik|juwel/],
+  ['fitness', 'Fitness & Gesundheit', /fitness|gym|physio|yoga|praxis|therap|zahn|arzt|apothek|pflege|ergo|logop/],
+  ['lebensmittel', 'Metzger & Lebensmittel', /metzger|fleisch|obst|gem(ü|ue)se|feinkost|getr(ä|ae)nke|supermarkt|hofladen|bioladen|wein/],
+  ['hotels', 'Hotels & Ferienwohnungen', /hotel|pension|ferienwohnung|g(ä|ae)stehaus|unterkunft|apartment|camping/],
+  ['beratung', 'Beratung, Kanzlei & Finanzen', /kanzlei|anwalt|steuer|versicherung|berat|finanz|notar|buchhalt/],
+  ['immobilien', 'Immobilien', /immobil|makler|hausverwaltung/],
+  ['bildung', 'Schulen & Kurse', /schule|nachhilfe|kurs|akademie|fahrschule|musik|tanz|kita/],
+  ['events', 'Events & Fotografie', /event|foto|hochzeit|\bdj\b|catering|party|deko/],
+  ['reinigung', 'Reinigung & Service', /reinigung|clean|w(ä|ae)sche|textil|hausmeister|umzug|entr(ü|ue)mpel/],
+  ['tiere', 'Tiere', /hund|katze|tier|pferd|reit|zoo/],
+  ['mode', 'Mode & Schuhe', /mode|fashion|bekleidung|schuh|boutique/],
+  ['handel', 'Läden & Handel', /laden|shop|blumen|florist|kiosk|markt|optik|juwel|handy|elektronik/],
   ['sonstige', 'Sonstige', null]
 ];
+// Zusatz-Seiten (Kalender, Buchung …) gehören zur Haupt-Website desselben Ladens
+const EXTRA_PAGE = /kalender|termin|buchung|booking|reserv|bestell|shop-|menu|speisekarte|preise/;
+const GENERIC_WORD = /^(cafe|caf|restaurant|friseur|salon|bar|pizza|pizzeria|hair|barber|barbershop|studio|praxis|kosmetik|demo|test|the|der|die|das|zum|zur|haus|bistro|imbiss|baeckerei|baecker|auto|fahrrad|kfz|mein|dein|neu|website|seite)$/;
+function groupKeyOf(d) {
+  const first = NDWSync.slug(d.name).split('-')[0];
+  return first.length >= 3 && !GENERIC_WORD.test(first) ? first : null;
+}
 const CAT_LABEL = Object.fromEntries(DEMO_CATS.map(([k, l]) => [k, l]));
 function guessCat(text) {
   const t = String(text || '').toLowerCase();
@@ -694,7 +735,19 @@ async function setDemoCat(d, cat) {
 let demoList = [];
 async function renderDemos() {
   const res = await API.listDemos(D.settings.demosFolder);
-  demoList = res.demos.map((d) => ({ ...d, cat: demoCat(d) }));
+  demoList = res.demos.map((d) => ({ ...d, cat: demoCat(d), extra: EXTRA_PAGE.test(NDWSync.slug(d.name)) }));
+  // Seiten desselben Ladens (z. B. dindar-barbershop + dindar-kalender) zu einer Gruppe zusammenfassen
+  const byKey = {};
+  demoList.forEach((d) => { const k = groupKeyOf(d); if (k) (byKey[k] = byKey[k] || []).push(d); });
+  for (const [k, members] of Object.entries(byKey)) {
+    if (members.length < 2) continue;
+    members.sort((a, b) => a.extra - b.extra || a.name.localeCompare(b.name));
+    // Kategorie der Gruppe: selbst gewählte zuerst, sonst die der Haupt-Website
+    const chosen = members.find((m) => API.isDesktop ? D.demoCats && D.demoCats[m.id || NDWSync.slug(m.name)] : m.category);
+    const main = members.find((m) => m.cat !== 'sonstige' && !m.extra) || members.find((m) => m.cat !== 'sonstige') || members[0];
+    const cat = (chosen || main).cat;
+    members.forEach((m) => { m.cat = cat; m.group = k; });
+  }
   $('#demos-path').textContent = '📁 ' + res.folder + (res.exists ? '' : '  (Ordner gibt es noch nicht)');
   $('#cnt-demos').textContent = demoList.length || '';
 
@@ -725,11 +778,24 @@ async function renderDemos() {
   };
   if (!demoList.length) {
     $('#demos').innerHTML = `<div class="bigempty">${API.isDesktop ? 'Noch keine Demos im Ordner.' : 'Noch keine Demos auf diesem Gerät. Melde dich unter <b>Einstellungen</b> an – dann werden alle Demos geladen und sind danach auch offline da.'}</div>`;
-  } else if (demoCatFilter === 'alle') {
-    $('#demos').innerHTML = DEMO_CATS.filter(([k]) => counts[k]).map(([k, l]) =>
-      `<h2 class="catgroup">${esc(l)} <span class="muted">${counts[k]}</span></h2>` + demoList.filter((d) => d.cat === k).map(card).join('')).join('');
   } else {
-    $('#demos').innerHTML = demoList.filter((d) => d.cat === demoCatFilter).map(card).join('');
+    // Gruppen (mehrere Seiten eines Ladens) nebeneinander in einer Box, einzelne Demos normal
+    const block = (list) => {
+      const done = new Set();
+      return list.map((d) => {
+        if (done.has(d)) return '';
+        if (!d.group) return card(d);
+        const members = list.filter((x) => x.group === d.group).sort((a, b) => a.extra - b.extra || a.name.localeCompare(b.name));
+        members.forEach((x) => done.add(x));
+        const title = prettyName(members[0].name.split(/[-_ ]/)[0]);
+        return `<div class="dgroup"><div class="dgroup-h"><b>${esc(title)}</b><span class="muted">${members.length} Seiten · gehören zusammen</span></div>
+          <div class="dgroup-b">${members.map((m) => card(m).replace('<div class="item"', `<div class="item"${m.extra ? ' data-extra' : ''}`)).join('')}</div></div>`;
+      }).join('');
+    };
+    $('#demos').innerHTML = demoCatFilter === 'alle'
+      ? DEMO_CATS.filter(([k]) => counts[k]).map(([k, l]) =>
+          `<h2 class="catgroup">${esc(l)} <span class="muted">${counts[k]}</span></h2>` + block(demoList.filter((d) => d.cat === k))).join('')
+      : block(demoList.filter((d) => d.cat === demoCatFilter));
   }
   if (!API.isDesktop) fillThumbsFromCache();
 }
@@ -749,8 +815,10 @@ $('#demo-cats').addEventListener('click', (e) => {
 $('#demos').addEventListener('change', (e) => {
   const sel = e.target.closest('[data-setcat]'); if (!sel) return;
   const d = demoList[sel.closest('.item').dataset.i];
-  setDemoCat(d, sel.value);
-  toast(`„${prettyName(d.name)}“ → ${CAT_LABEL[sel.value]}`);
+  // bei zusammengehörenden Seiten die Kategorie für alle setzen
+  const members = d.group ? demoList.filter((x) => x.group === d.group) : [d];
+  (async () => { for (const m of members) await setDemoCat(m, sel.value); })();
+  toast(`${members.length > 1 ? prettyName(d.group) + ' (alle Seiten)' : '„' + prettyName(d.name) + '“'} → ${CAT_LABEL[sel.value]}`);
 });
 const prettyName = (n) => n.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 $('#demos').addEventListener('click', (e) => {

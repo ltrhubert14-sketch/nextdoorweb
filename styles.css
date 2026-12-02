@@ -527,3 +527,11 @@ select:focus{border-color:var(--neon)}
   .ck-tiles{grid-template-columns:repeat(2,1fr)}
   .board{grid-auto-columns:minmax(230px,80vw)}
 }
+/* Demos: Seiten eines Ladens zusammen */
+.dgroup{grid-column:1/-1;border:1px solid var(--line2);border-radius:18px;padding:12px;background:rgba(57,255,106,.025)}
+.dgroup-h{display:flex;align-items:baseline;gap:10px;margin:0 4px 10px}
+.dgroup-h b{color:var(--ink);font-size:16px}
+.dgroup-b{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.item[data-extra] h3::after{content:"Zusatzseite";margin-left:8px;font-size:11px;font-weight:700;color:var(--yellow);background:var(--yellow-bg);border-radius:20px;padding:2px 8px;vertical-align:2px}
+.placebadge{cursor:pointer}
+.placebadge:hover{filter:brightness(1.2)}
