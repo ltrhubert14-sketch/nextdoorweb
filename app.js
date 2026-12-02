@@ -15,7 +15,8 @@ const API = window.api || (() => {
     listDemos: async () => ({
       folder: 'Auf diesem Gerät gespeichert (offline verfügbar)', exists: true,
       demos: Object.entries(demoMeta()).map(([id, m]) => ({
-        id, name: m.name, url: `demo/${id}/index.html`, modified: m.modified, size: m.size
+        id, name: m.name, url: `demo/${id}/index.html`, modified: m.modified, size: m.size,
+        pages: (m.pages || []).map((p) => ({ name: p.name, url: `demo/${id}/${p.path}`, modified: m.modified, size: 0 }))
       })).sort((a, b) => String(b.modified).localeCompare(String(a.modified)))
     }),
     openDemo: async () => false, showFile: async () => false, openFolder: async () => false,
@@ -713,6 +714,7 @@ const DEMO_CATS = [
 const EXTRA_PAGE = /kalender|termin|buchung|booking|reserv|bestell|shop-|menu|speisekarte|preise/;
 const GENERIC_WORD = /^(cafe|caf|restaurant|friseur|salon|bar|pizza|pizzeria|hair|barber|barbershop|studio|praxis|kosmetik|demo|test|the|der|die|das|zum|zur|haus|bistro|imbiss|baeckerei|baecker|auto|fahrrad|kfz|mein|dein|neu|website|seite)$/;
 function groupKeyOf(d) {
+  if (d.groupKey) return d.groupKey;
   const first = NDWSync.slug(d.name).split('-')[0];
   return first.length >= 3 && !GENERIC_WORD.test(first) ? first : null;
 }
@@ -748,7 +750,18 @@ async function setDemoCat(d, cat) {
 let demoList = [];
 async function renderDemos() {
   const res = await API.listDemos(D.settings.demosFolder);
-  demoList = res.demos.map((d) => ({ ...d, cat: demoCat(d), extra: EXTRA_PAGE.test(NDWSync.slug(d.name)) }));
+  demoList = [];
+  for (const d of res.demos) {
+    const main = { ...d, cat: demoCat(d), extra: EXTRA_PAGE.test(NDWSync.slug(d.name)) };
+    demoList.push(main);
+    // Weitere Seiten im selben Demo-Ordner (z. B. Reservierung) als eigene Karten neben der Hauptseite
+    if (d.pages && d.pages.length) {
+      const id = d.id || NDWSync.slug(d.name);
+      main.groupKey = groupKeyOf(d) || 'dir:' + id;
+      main.groupTitle = d.name;
+      for (const pg of d.pages) demoList.push({ ...pg, id, parentName: d.name, sub: true, extra: true, cat: main.cat, groupKey: main.groupKey, pages: undefined });
+    }
+  }
   // Seiten desselben Ladens (z. B. dindar-barbershop + dindar-kalender) zu einer Gruppe zusammenfassen
   const byKey = {};
   demoList.forEach((d) => { const k = groupKeyOf(d); if (k) (byKey[k] = byKey[k] || []).push(d); });
@@ -785,11 +798,11 @@ async function renderDemos() {
         <div class="meta">${d.modified ? new Date(d.modified).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' : ''}${Math.max(1, Math.round((d.size || 0) / 1024))} KB</div>
         <label class="catsel">Kategorie <select data-setcat>${DEMO_CATS.map(([k, l]) => `<option value="${k}" ${k === d.cat ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         <div class="acts"><button class="btn sm" data-present>▶ Vor Kunde zeigen</button><button class="btn sm ghost" data-open>Öffnen</button><button class="btn sm ghost pc-only" data-show>Ordner</button>
-          <div class="grow"></div><button class="x pc-only" data-deldemo title="Demo überall löschen">×</button></div>
+          <div class="grow"></div>${d.sub ? '' : '<button class="x pc-only" data-deldemo title="Demo überall löschen">×</button>'}</div>
       </div>`;
   };
   if (!demoList.length) {
-    $('#demos').innerHTML = `<div class="bigempty">${API.isDesktop ? `Im Demo-Ordner wurden keine Demos gefunden:<br><code>${esc(D.settings.demosFolder)}</code><br><br>Die App erwartet dort <b>.html-Dateien</b> oder <b>Ordner mit einer index.html</b>.<br>Falsch ausgewählt? Unter <b>Einstellungen → Demo-Ordner</b> den richtigen Ordner wählen.<br><br><button class="btn sm ghost" id="demos-folder2">Ordner öffnen</button>` : 'Noch keine Demos auf diesem Gerät. Melde dich unter <b>Einstellungen</b> an – dann werden alle Demos geladen und sind danach auch offline da.'}</div>`;
+    $('#demos').innerHTML = `<div class="bigempty">${API.isDesktop ? `Im Demo-Ordner wurden keine Demos gefunden:<br><code>${esc(D.settings.demosFolder)}</code><br><br>Die App erwartet dort <b>.html-Dateien</b> oder <b>Ordner mit HTML-Seiten</b> (z. B. mit Schriften-Ordner).<br>Falsch ausgewählt? Unter <b>Einstellungen → Demo-Ordner</b> den richtigen Ordner wählen.<br><br><button class="btn sm ghost" id="demos-folder2">Ordner öffnen</button>` : 'Noch keine Demos auf diesem Gerät. Melde dich unter <b>Einstellungen</b> an – dann werden alle Demos geladen und sind danach auch offline da.'}</div>`;
   } else {
     // Gruppen (mehrere Seiten eines Ladens) nebeneinander in einer Box, einzelne Demos normal
     const block = (list) => {
@@ -799,7 +812,8 @@ async function renderDemos() {
         if (!d.group) return card(d);
         const members = list.filter((x) => x.group === d.group).sort((a, b) => a.extra - b.extra || a.name.localeCompare(b.name));
         members.forEach((x) => done.add(x));
-        const title = prettyName(members[0].name.split(/[-_ ]/)[0]);
+        const titled = members.find((x) => x.groupTitle);
+        const title = prettyName(String(d.group).startsWith('dir:') && titled ? titled.groupTitle : members[0].name.split(/[-_ ]/)[0]);
         return `<div class="dgroup"><div class="dgroup-h"><b>${esc(title)}</b><span class="muted">${members.length} Seiten · gehören zusammen</span></div>
           <div class="dgroup-b">${members.map((m) => card(m).replace('<div class="item"', `<div class="item"${m.extra ? ' data-extra' : ''}`)).join('')}</div></div>`;
       }).join('');
@@ -1300,6 +1314,21 @@ async function syncDemosDesktop() {
   return [up && `${up} Demo(s) hochgeladen`, down && `${down} Demo(s) geladen`, removed && `${removed} Demo(s) entfernt`].filter(Boolean).join(', ');
 }
 
+// Weitere Seiten eines Demo-Ordners (z. B. Reservierung) – ohne index.html und ohne Kopien davon
+async function devicePages(cache, id, files) {
+  const html = (files || []).filter((p) => !p.includes('/') && /\.html?$/i.test(p));
+  if (html.length < 2) return [];
+  const text = async (p) => { const r = await cache.match(new URL(`demo/${id}/${p}`, location.href).href); return r ? r.text() : null; };
+  const main = await text('index.html');
+  const pages = [];
+  for (const p of html) {
+    if (p === 'index.html') continue;
+    if (main != null && (await text(p)) === main) continue;
+    pages.push({ name: p.replace(/\.html?$/i, ''), path: p });
+  }
+  return pages.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 // Handy/iPad: Demos in den Offline-Speicher laden
 async function syncDemosDevice() {
   if (!('caches' in window)) return '';
@@ -1323,8 +1352,15 @@ async function syncDemosDevice() {
         new Response(blob, { headers: { 'Content-Type': NDWSync.mime(p) } }));
     }
     meta[r.id] = { name: r.name, files: r.files, size: r.size, modified: r.modified, updated: r.updated_at, category: r.category || null };
+    meta[r.id].pages = await devicePages(cache, r.id, r.files);
     localStorage.setItem(DEMO_META_KEY, JSON.stringify(meta));
     fresh.push(r.id);
+  }
+  // ältere Offline-Demos: Unterseiten einmal nachträglich ermitteln
+  for (const [id, m] of Object.entries(meta)) {
+    if (m.pages) continue;
+    m.pages = await devicePages(cache, id, m.files || []);
+    localStorage.setItem(DEMO_META_KEY, JSON.stringify(meta));
   }
   // online gelöschte Demos auch hier entfernen
   const active = new Set(remote.map((r) => r.id));
