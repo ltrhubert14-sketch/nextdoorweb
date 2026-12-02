@@ -498,18 +498,24 @@ $('#wv-fwd').onclick = () => wv?.canGoForward?.() && wv.goForward();
 $('#wv-reload').onclick = () => wv?.reload?.();
 $('#wv-home').onclick = () => wv?.loadURL?.(startUrl());
 $('#btn-copy').onclick = async () => { if (!current) return; await API.copy(current.url); toast('Link kopiert'); };
-$('#btn-dots').onclick = (e) => { e.stopPropagation(); $('#dots-menu').classList.toggle('open'); };
+$('#btn-dots').onclick = (e) => {
+  e.stopPropagation();
+  // Menü passend zum Laden: gespeichert -> „Akte öffnen“, sonst -> „In Pipeline aufnehmen“
+  const saved = !!findSave(current);
+  $('#dots-menu [data-act="akte"]').hidden = !saved;
+  $('#dots-menu [data-act="save"]').hidden = saved;
+  $('#dots-menu').classList.toggle('open');
+};
 document.addEventListener('click', (e) => { if (!e.target.closest('.menuwrap')) $('#dots-menu').classList.remove('open'); });
 $('#dots-menu').addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (!act || !current) return;
   $('#dots-menu').classList.remove('open');
-  const existed = !!findSave(current);
-  const s = savePlace(current, act === 'save');
-  if (act === 'akte') {
-    if (!existed) toast(`„${s.name}“ in die Pipeline aufgenommen`);
-    fillFromMaps(s).then(() => openAkte(s.id));
-  }
+  const existing = findSave(current);
+  // Nur „In Pipeline aufnehmen“ speichert den Laden – alles andere geht auch ohne
+  if (act === 'save') { savePlace(current, true); updatePlaceBadge(); return; }
+  if (act === 'akte') { if (existing) fillFromMaps(existing).then(() => openAkte(existing.id)); return; }
+  const s = existing || { id: null, name: current.name, url: current.url, status: null, transient: true };
   if (act === 'demo') requestDemo(s);
   if (act === 'mail') openMail(s, true);
 });
@@ -555,7 +561,7 @@ function buildPrompt(s) {
     'Benenne den Chat mit set_session_title (session_id: "self") in „Demo: ' + s.name.slice(0, 40) + '“ um.\n\n' +
     'Schritt 2: ' + task + '\n\n' +
     'Schritt 3: Wenn die Demo fertig ist, melde sie mit dem Tool add_demo vom MCP-Server „nextdoorweb“ an ' +
-    '(file_path: Pfad zur fertigen HTML-Datei, save_id: "' + s.id + '").'
+    '(file_path: Pfad zur fertigen HTML-Datei' + (s.id ? ', save_id: "' + s.id + '"' : '') + ').'
   );
 }
 let demoBusy = false;
@@ -754,11 +760,10 @@ async function renderDemos() {
   // Kategorie-Knöpfe mit Anzahl
   const counts = {};
   demoList.forEach((d) => (counts[d.cat] = (counts[d.cat] || 0) + 1));
-  if (demoCatFilter !== 'alle' && !counts[demoCatFilter]) demoCatFilter = 'alle';
-  $('#demo-cats').innerHTML = demoList.length
-    ? `<button class="chip ${demoCatFilter === 'alle' ? 'on' : ''}" data-dcat="alle">Alle (${demoList.length})</button>` +
-      DEMO_CATS.filter(([k]) => counts[k]).map(([k, l]) => `<button class="chip ${demoCatFilter === k ? 'on' : ''}" data-dcat="${k}">${esc(l)} (${counts[k]})</button>`).join('')
-    : '';
+  // alle Kategorien zeigen – leere etwas blasser, damit man sieht, was es gibt
+  $('#demo-cats').innerHTML =
+    `<button class="chip ${demoCatFilter === 'alle' ? 'on' : ''}" data-dcat="alle">Alle (${demoList.length})</button>` +
+    DEMO_CATS.map(([k, l]) => `<button class="chip ${demoCatFilter === k ? 'on' : ''} ${counts[k] ? '' : 'empty'}" data-dcat="${k}">${esc(l)} (${counts[k] || 0})</button>`).join('');
 
   const fileUrl = (p) => 'file:///' + encodeURI(p.replace(/\\/g, '/')).replace(/#/g, '%23');
   const card = (d) => {
@@ -795,7 +800,9 @@ async function renderDemos() {
     $('#demos').innerHTML = demoCatFilter === 'alle'
       ? DEMO_CATS.filter(([k]) => counts[k]).map(([k, l]) =>
           `<h2 class="catgroup">${esc(l)} <span class="muted">${counts[k]}</span></h2>` + block(demoList.filter((d) => d.cat === k))).join('')
-      : block(demoList.filter((d) => d.cat === demoCatFilter));
+      : (counts[demoCatFilter]
+        ? block(demoList.filter((d) => d.cat === demoCatFilter))
+        : `<div class="bigempty">Noch keine Demos in „${esc(CAT_LABEL[demoCatFilter])}“.${API.isDesktop ? '<br><br><button class="btn sm" data-go="work">Läden in Work Time finden</button>' : ''}</div>`);
   }
   if (!API.isDesktop) fillThumbsFromCache();
 }

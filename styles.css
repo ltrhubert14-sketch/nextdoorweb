@@ -535,3 +535,5 @@ select:focus{border-color:var(--neon)}
 .item[data-extra] h3::after{content:"Zusatzseite";margin-left:8px;font-size:11px;font-weight:700;color:var(--yellow);background:var(--yellow-bg);border-radius:20px;padding:2px 8px;vertical-align:2px}
 .placebadge{cursor:pointer}
 .placebadge:hover{filter:brightness(1.2)}
+.chip.empty{opacity:.45}
+.chip.empty.on{opacity:1}
