@@ -25,7 +25,7 @@
   <nav class="side" id="nav">
     <button data-page="home" class="act"><svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5"/></svg>Home</button>
     <button data-page="work" class="work pc-only"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Work Time</button>
-    <button data-page="saves"><svg viewBox="0 0 24 24"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg>Saves<span class="count" id="cnt-saves"></span></button>
+    <button data-page="saves"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>Pipeline<span class="count" id="cnt-saves"></span></button>
     <button data-page="demos"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>Demos<span class="count" id="cnt-demos"></span></button>
     <button data-page="cal"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Kalender</button>
     <button data-page="mail" class="pc-only"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>E-Mail<span class="count" id="cnt-mail"></span></button>
@@ -44,6 +44,10 @@
         </div>
         <button class="btn work-btn pc-only" data-go="work"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>WORK TIME</button>
       </div>
+
+      <!-- 0) Cockpit: was heute ansteht -->
+      <div class="cockpit" id="cockpit"></div>
+      <div id="recap"></div>
 
       <!-- 1) Nächste Termine -->
       <div class="card home-block">
@@ -125,10 +129,14 @@
     <!-- SAVES -->
     <section class="page" id="page-saves">
       <div class="pagehead">
-        <div><p class="eyebrow">Gespeicherte Läden</p><h1>Saves</h1></div>
-        <input class="search" id="saves-search" placeholder="Suchen …">
+        <div><p class="eyebrow">Vom Laden zum Kunden</p><h1>Pipeline</h1></div>
+        <div class="row">
+          <label class="toggle"><input type="checkbox" id="show-lost"> Kein Interesse zeigen</label>
+          <input class="search" id="saves-search" placeholder="Laden suchen …">
+        </div>
       </div>
-      <div class="cards" id="saves"></div>
+      <p class="muted board-hint pc-only">Karten mit der Maus in die nächste Spalte ziehen · Klick öffnet die Laden-Akte</p>
+      <div class="board" id="saves"></div>
     </section>
 
     <!-- DEMOS -->
@@ -309,11 +317,60 @@
     <button class="demo-close" id="demo-close" aria-label="Demo schließen">×</button>
   </div>
 
+  <!-- Laden-Akte -->
+  <div class="drawer-bg" id="akte-bg" hidden></div>
+  <aside class="drawer" id="akte" hidden></aside>
+
+  <!-- Präsentations-Modus -->
+  <div class="present" id="present" hidden>
+    <div class="pintro" id="pintro">
+      <svg class="pmark" viewBox="0 0 40 52" aria-hidden="true"><path d="M5 49V11a7 7 0 0 1 7-7h16a7 7 0 0 1 7 7v38" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/><rect x="11" y="13" width="13" height="2.8" rx="1.4" fill="currentColor" opacity=".45"/><rect x="13.5" y="19" width="9" height="2.8" rx="1.4" class="g"/><rect x="13.5" y="25" width="13" height="2.8" rx="1.4" fill="currentColor" opacity=".45"/><rect x="11" y="31" width="8" height="2.8" rx="1.4" class="g"/><rect x="11" y="37" width="11" height="2.8" rx="1.4" fill="currentColor" opacity=".45"/><circle cx="29.2" cy="33" r="2.6" class="g"/></svg>
+      <div class="pbrand">NextDoor<span>Web</span></div>
+      <div class="pfor" id="pfor"></div>
+    </div>
+    <iframe id="pframe" title="Demo"></iframe>
+    <div class="demo-corner" id="pcorner" aria-hidden="true"></div>
+    <div class="poffer" id="poffer" hidden></div>
+  </div>
+
+  <!-- Suche (Strg + K) -->
+  <div class="modal palette-bg" id="palette" hidden>
+    <div class="palette">
+      <input id="pal-input" placeholder="Suchen: Laden, Demo, Termin, Seite …" autocomplete="off">
+      <ul id="pal-list"></ul>
+      <div class="pal-foot muted">↑↓ auswählen · Enter öffnen · Esc schließen &nbsp;|&nbsp; Kürzel: <b>H</b> Home · <b>P</b> Pipeline · <b>T</b> Termin · <b>D</b> Demos<span class="pc-only"> · <b>W</b> Work Time · <b>N</b> neue Mail</span></div>
+    </div>
+  </div>
+
+  <!-- kleines Eingabefenster (z. B. Betrag beim neuen Kunden) -->
+  <div class="modal" id="ask" hidden>
+    <div class="sheet">
+      <form id="f-ask" class="form">
+        <h2 id="ask-title"></h2>
+        <p class="muted" id="ask-text"></p>
+        <label id="ask-label"><span></span><input name="v" autocomplete="off"></label>
+        <div class="row end">
+          <button type="button" class="btn sm ghost" id="ask-no">Überspringen</button>
+          <button type="submit" class="btn sm" id="ask-yes">OK</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Start-Animation -->
+  <div class="splash" id="splash">
+    <svg class="pmark" viewBox="0 0 40 52" aria-hidden="true"><path d="M5 49V11a7 7 0 0 1 7-7h16a7 7 0 0 1 7 7v38" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/><rect x="11" y="13" width="13" height="2.8" rx="1.4" fill="currentColor" opacity=".45"/><rect x="13.5" y="19" width="9" height="2.8" rx="1.4" class="g"/><rect x="13.5" y="25" width="13" height="2.8" rx="1.4" fill="currentColor" opacity=".45"/><rect x="11" y="31" width="8" height="2.8" rx="1.4" class="g"/><rect x="11" y="37" width="11" height="2.8" rx="1.4" fill="currentColor" opacity=".45"/><circle cx="29.2" cy="33" r="2.6" class="g"/></svg>
+    <div class="pbrand">NextDoor<span>Web</span></div>
+  </div>
+
+  <div class="undo" id="undo" hidden><span id="undo-text"></span><button id="undo-btn">Rückgängig</button></div>
+  <canvas class="confetti" id="confetti"></canvas>
   <div class="toast" id="toast"></div>
   <script src="config.js"></script>
   <script src="vendor/supabase.js"></script>
   <script src="sync.js"></script>
   <script src="app.js"></script>
   <script src="mailbox.js"></script>
+  <script src="extras.js"></script>
 </body>
 </html>

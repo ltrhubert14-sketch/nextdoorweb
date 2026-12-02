@@ -46,6 +46,22 @@ const fmtShort = (s) => parseDay(s).toLocaleDateString('de-DE', { day: '2-digit'
 const fmtLong = (s) => parseDay(s).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 const PRIO = { 1: 'Chill', 2: 'Fokus', 3: 'Alarm' };
 
+// Löschen mit „Rückgängig“ statt vorher nachzufragen
+let undoTimer = null, undoFn = null;
+function undoable(text, apply, revert, rerender) {
+  apply(); persist(); rerender && rerender();
+  undoFn = () => { revert(); persist(); rerender && rerender(); };
+  $('#undo-text').textContent = text;
+  $('#undo').hidden = false;
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { $('#undo').hidden = true; undoFn = null; }, 7000);
+}
+document.addEventListener('click', (e) => {
+  if (e.target.id !== 'undo-btn' || !undoFn) return;
+  const f = undoFn; undoFn = null; $('#undo').hidden = true; clearTimeout(undoTimer); f();
+  toast('Wiederhergestellt');
+});
+
 function toast(msg) {
   const t = $('#toast');
   t.textContent = msg;
@@ -60,6 +76,7 @@ function go(page) {
   $$('#nav button').forEach((b) => b.classList.toggle('act', b.dataset.page === page));
   if (page === 'work') ensureMap();
   if (page === 'demos') renderDemos();
+  if (page === 'saves') renderSaves();
   if (page === 'home') requestAnimationFrame(drawChart);
 }
 document.addEventListener('click', (e) => {
@@ -153,9 +170,11 @@ $('#ledger').addEventListener('click', (e) => {
   const id = e.target.closest('[data-del-income]')?.dataset.delIncome;
   if (!id) return;
   const item = D.income.find((x) => x.id === id);
-  if (!confirm(`Eintrag „${item.note || ''}“ (${eur(item.amount, true)}) löschen?`)) return;
-  D.income = D.income.filter((x) => x.id !== id);
-  persist(); renderHome();
+  if (editingIncome === id) stopEditIncome();
+  undoable(`„${item.note || 'Eintrag'}“ (${eur(item.amount, true)}) gelöscht`,
+    () => { D.income = D.income.filter((x) => x.id !== id); },
+    () => { D.income.push(item); },
+    () => renderHome());
 });
 
 let incomeType = 'plus';
@@ -359,8 +378,13 @@ $('#steps').addEventListener('click', (e) => {
     s.done = !s.done;
     if (s.done) s.doneAt = new Date().toISOString(); else delete s.doneAt;
     trimDone();
-  } else if (e.target.closest('[data-del]')) D.steps = D.steps.filter((x) => x !== s);
-  else return;
+  } else if (e.target.closest('[data-del]')) {
+    undoable(`Step „${s.text}“ gelöscht`,
+      () => { D.steps = D.steps.filter((x) => x !== s); },
+      () => { D.steps.push(s); },
+      () => { renderSteps(); renderStats(); });
+    return;
+  } else return;
   persist(); renderSteps(); renderStats();
 });
 
@@ -447,7 +471,7 @@ function updatePlaceBadge() {
   if (!s) { b.hidden = true; return; }
   b.hidden = false;
   b.className = 'placebadge ' + s.status;
-  b.textContent = s.status === 'fertig' ? '✔ Demo fertig' : s.status === 'angefragt' ? '● Demo angefragt' : '★ Schon gespeichert';
+  b.textContent = s.status === 'neu' ? '★ Schon gespeichert' : '● ' + (STATUS[s.status] || 'In der Pipeline');
 }
 
 function onMapUrl(url, title) {
@@ -523,7 +547,7 @@ async function requestDemo(s) {
   const res = await API.startClaude(prompt, D.settings.claudeFolder || D.settings.demosFolder);
   demoBusy = false;
   if (res.ok) {
-    if (s.status === 'neu') s.status = 'angefragt';
+    if (s.status === 'neu') setStatus(s, 'angefragt');
     persist(); renderSaves();
     toast(`Neuer Claude-Chat baut jetzt die Demo für „${s.name}“`);
   } else {
@@ -533,45 +557,94 @@ async function requestDemo(s) {
   }
 }
 
-/* ================= SAVES ================= */
-const STATUS = { neu: 'Neu', angefragt: 'Demo angefragt', fertig: 'Demo fertig' };
+/* ================= PIPELINE (früher „Saves“) ================= */
+const STAGES = [
+  ['neu', 'Gefunden', 'Laden gespeichert'],
+  ['angefragt', 'Demo in Arbeit', 'Claude baut die Demo'],
+  ['fertig', 'Demo fertig', 'bereit zum Zeigen'],
+  ['kontakt', 'Besucht / Angerufen', 'Demo gezeigt'],
+  ['angebot', 'Angebot raus', 'wartet auf Antwort'],
+  ['kunde', 'Kunde ✔', 'zahlt'],
+  ['verloren', 'Kein Interesse', 'abgehakt']
+];
+const STATUS = Object.fromEntries(STAGES.map(([k, l]) => [k, l]));
+const STAGE_ORDER = Object.fromEntries(STAGES.map(([k], i) => [k, i]));
+const PACKAGES = { basis: ['Basis', 20], standard: ['Standard', 30], individuell: ['Individuell', null] };
+
+function setStatus(s, st) {
+  if (!s || s.status === st) return;
+  const from = s.status;
+  s.status = st;
+  s.history = [...(s.history || []), { t: new Date().toISOString(), from, to: st }];
+  persist(); renderSaves(); renderStats();
+  if (typeof onStatusChanged === 'function') onStatusChanged(s, from, st);
+}
+function nextEventFor(s) {
+  const t = todayIso();
+  return D.events.filter((e) => e.saveId === s.id && e.date >= t).sort(sortEv)[0] || null;
+}
+function saveCard(s) {
+  const ev = nextEventFor(s);
+  const pk = PACKAGES[s.package];
+  const cat = s.mapsCategory || (CAT_LABEL[guessCat(s.name)] || '');
+  return `<div class="pcard" data-id="${s.id}" draggable="${API.isDesktop}">
+    <div class="pc-top"><b>${esc(s.name)}</b></div>
+    ${cat ? `<div class="pc-cat">${esc(cat)}</div>` : ''}
+    <div class="pc-tags">
+      ${demoIdOf(s) ? '<span class="tg ok">Demo ✔</span>' : ''}
+      ${s.email || s.mailDraftAt ? '<span class="tg">✉ Mail</span>' : ''}
+      ${ev ? `<span class="tg warn">📅 ${relDay(ev.date)}${ev.time ? ' ' + ev.time : ''}</span>` : ''}
+      ${pk ? `<span class="tg">${pk[0]}${pk[1] ? ' · ' + pk[1] + ' €' : ''}</span>` : ''}
+      ${s.notes ? '<span class="tg">📝</span>' : ''}
+    </div>
+  </div>`;
+}
 function renderSaves() {
   updatePlaceBadge();
+  $('#cnt-saves').textContent = D.saves.filter((s) => !['kunde', 'verloren'].includes(s.status)).length || '';
   const q = $('#saves-search').value.trim().toLowerCase();
-  const list = D.saves.filter((s) => !q || s.name.toLowerCase().includes(q));
-  $('#saves').innerHTML = list.length
-    ? list.map((s) => `<div class="item" data-id="${s.id}">
-        <div class="meta"><button class="status ${s.status}" data-status title="Status ändern">${STATUS[s.status]}</button>
-          <span>gespeichert am ${new Date(s.created).toLocaleDateString('de-DE')}</span></div>
-        <h3>${esc(s.name)}</h3>
-        <div class="url" title="${esc(s.url)}">${esc(s.url)}</div>
-        <div class="acts">
-          <button class="btn sm ghost pc-only" data-open>In Work Time öffnen</button>
-          <button class="btn sm ghost" data-copy>Link kopieren</button>
-          <button class="btn sm ghost pc-only" data-mail>E-Mail-Entwurf</button>
-          ${demoIdOf(s) ? '<button class="btn sm" data-showdemo>Demo öffnen</button>' : '<button class="btn sm pc-only" data-demo>Demo bauen</button>'}
-          <div class="grow"></div>
-          <button class="x" data-del title="Löschen">×</button>
-        </div></div>`).join('')
-    : `<div class="bigempty">${q ? 'Nichts gefunden.' : 'Noch keine Saves. Geh auf <b>Work Time</b>, klick einen Laden an und wähle im ⋮-Menü „Speichern“.'}</div>`;
+  const showLost = $('#show-lost').checked;
+  const list = D.saves.filter((s) => !q || s.name.toLowerCase().includes(q) || (s.notes || '').toLowerCase().includes(q));
+  if (!D.saves.length) {
+    $('#saves').innerHTML = `<div class="bigempty">Noch keine Läden in der Pipeline.<br><br>
+      ${API.isDesktop ? '<button class="btn" data-go="work">Zu Work Time – Läden finden</button>' : 'Speichert am PC in Work Time Läden – sie erscheinen dann hier.'}</div>`;
+    return;
+  }
+  $('#saves').innerHTML = STAGES.filter(([k]) => showLost || k !== 'verloren').map(([k, label, sub]) => {
+    const items = list.filter((s) => (s.status || 'neu') === k);
+    return `<div class="col" data-stage="${k}">
+      <div class="col-h"><b>${label}</b><span>${items.length}</span></div>
+      <div class="col-sub muted">${sub}</div>
+      <div class="col-b">${items.map(saveCard).join('') || '<div class="col-empty">–</div>'}</div>
+    </div>`;
+  }).join('');
 }
 $('#saves-search').addEventListener('input', renderSaves);
-$('#saves').addEventListener('click', async (e) => {
-  const card = e.target.closest('.item'); if (!card) return;
-  const s = D.saves.find((x) => x.id === card.dataset.id);
-  if (e.target.closest('[data-open]')) { go('work'); if (wv && wv !== 'none') wv.loadURL(s.url); }
-  else if (e.target.closest('[data-copy]')) { await API.copy(s.url); toast('Link kopiert'); }
-  else if (e.target.closest('[data-demo]')) requestDemo(s);
-  else if (e.target.closest('[data-showdemo]')) openSaveDemo(s);
-  else if (e.target.closest('[data-mail]')) openMail(s, false);
-  else if (e.target.closest('[data-status]')) {
-    const keys = Object.keys(STATUS); s.status = keys[(keys.indexOf(s.status) + 1) % keys.length];
-    persist(); renderSaves();
-  } else if (e.target.closest('[data-del]')) {
-    if (!confirm(`„${s.name}“ aus den Saves löschen?`)) return;
-    D.saves = D.saves.filter((x) => x !== s); persist(); renderSaves(); renderStats();
-    $('#cnt-saves').textContent = D.saves.length || '';
-  }
+$('#show-lost').addEventListener('change', renderSaves);
+$('#saves').addEventListener('click', (e) => {
+  const c = e.target.closest('.pcard'); if (!c) return;
+  if (typeof openAkte === 'function') openAkte(c.dataset.id);
+});
+// Ziehen & Ablegen (PC)
+let dragId = null;
+$('#saves').addEventListener('dragstart', (e) => {
+  const c = e.target.closest('.pcard'); if (!c) return;
+  dragId = c.dataset.id; c.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+});
+$('#saves').addEventListener('dragend', (e) => { e.target.closest('.pcard')?.classList.remove('dragging'); $$('.col.over').forEach((x) => x.classList.remove('over')); });
+$('#saves').addEventListener('dragover', (e) => {
+  const col = e.target.closest('.col'); if (!col || !dragId) return;
+  e.preventDefault();
+  $$('.col.over').forEach((x) => x !== col && x.classList.remove('over'));
+  col.classList.add('over');
+});
+$('#saves').addEventListener('drop', (e) => {
+  const col = e.target.closest('.col'); if (!col || !dragId) return;
+  e.preventDefault();
+  const s = D.saves.find((x) => x.id === dragId);
+  dragId = null;
+  setStatus(s, col.dataset.stage);
 });
 
 /* ================= DEMOS ================= */
@@ -646,7 +719,7 @@ async function renderDemos() {
         <h3>${esc(prettyName(d.name))}</h3>
         <div class="meta">${d.modified ? new Date(d.modified).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' : ''}${Math.max(1, Math.round((d.size || 0) / 1024))} KB</div>
         <label class="catsel">Kategorie <select data-setcat>${DEMO_CATS.map(([k, l]) => `<option value="${k}" ${k === d.cat ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-        <div class="acts"><button class="btn sm" data-open>Öffnen</button><button class="btn sm ghost pc-only" data-show>Im Ordner zeigen</button>
+        <div class="acts"><button class="btn sm" data-present>▶ Vor Kunde zeigen</button><button class="btn sm ghost" data-open>Öffnen</button><button class="btn sm ghost pc-only" data-show>Ordner</button>
           <div class="grow"></div><button class="x pc-only" data-deldemo title="Demo überall löschen">×</button></div>
       </div>`;
   };
@@ -832,11 +905,13 @@ document.addEventListener('click', (e) => {
 /* --- Termin-Fenster --- */
 let editing = null, prio = 1;
 function setPrio(p) { prio = p; $$('#seg-prio button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === p)); }
-function openEvent(ev, date) {
+let eventPreset = null; // z. B. { saveId, name } aus der Laden-Akte
+function openEvent(ev, date, preset) {
   editing = ev || null;
+  eventPreset = preset || null;
   const f = $('#f-event');
-  $('#ev-title').textContent = ev ? 'Termin bearbeiten' : 'Neuer Termin';
-  f.name.value = ev?.name || '';
+  $('#ev-title').textContent = ev ? 'Termin bearbeiten' : preset?.saveId ? `Neuer Termin · ${preset.label || ''}` : 'Neuer Termin';
+  f.name.value = ev?.name || preset?.name || '';
   f.date.value = ev?.date || date || todayIso();
   f.time.value = ev?.time || '';
   f.desc.value = ev?.desc || '';
@@ -851,9 +926,13 @@ $('#ev-cancel').onclick = closeEvent;
 $('#modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') closeEvent(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeEvent(); });
 $('#ev-del').onclick = () => {
-  if (!editing || !confirm(`Termin „${editing.name}“ löschen?`)) return;
-  D.events = D.events.filter((x) => x !== editing);
-  persist(); closeEvent(); renderCal(); renderHome();
+  if (!editing) return;
+  const ev = editing, idx = D.events.indexOf(ev);
+  closeEvent();
+  undoable(`Termin „${ev.name}“ gelöscht`,
+    () => { D.events = D.events.filter((x) => x !== ev); },
+    () => { D.events.splice(Math.min(idx, D.events.length), 0, ev); },
+    () => { renderCal(); renderHome(); });
 };
 $('#f-event').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -861,7 +940,8 @@ $('#f-event').addEventListener('submit', (e) => {
   const data = { name: f.name.value.trim(), date: f.date.value, time: f.time.value, desc: f.desc.value.trim(), prio };
   if (!data.name || !data.date) return;
   if (editing) Object.assign(editing, data);
-  else D.events.push({ id: uid(), ...data });
+  else D.events.push({ id: uid(), ...data, ...(eventPreset?.saveId ? { saveId: eventPreset.saveId } : {}) });
+  if (eventPreset?.after) eventPreset.after();
   selDay = data.date;
   const d = parseDay(data.date); calMonth = new Date(d.getFullYear(), d.getMonth(), 1);
   persist(); closeEvent(); renderCal(); renderHome();

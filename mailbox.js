@@ -72,7 +72,7 @@
   /* --- Liste --- */
   async function loadList() {
     const token = ++M.loading;
-    $('#mlist').innerHTML = '<div class="mempty">Lade E-Mails …</div>';
+    $('#mlist').innerHTML = Array.from({ length: 7 }, () => '<div class="mrow"><div class="skel" style="height:13px;width:60%"></div><div class="skel" style="height:11px;width:85%;margin-top:7px"></div></div>').join('');
     try {
       const r = await call('listMessages', M.acc, M.folder, 80);
       if (token !== M.loading) return;
@@ -280,4 +280,17 @@
   }
   setTimeout(pollUnread, 5000);
   setInterval(pollUnread, 180000);
+
+  // Von außen nutzbar (Laden-Akte, Suche)
+  window.NDWMail = {
+    async show(acc, folder, uid) {
+      M.acc = acc; M.folder = folder;
+      origGo('mail');
+      await openMailPage();
+      if (uid) openMessage(uid);
+    },
+    compose: (o) => openCompose(o || {}),
+    search: (acc, email) => call('searchAddress', acc, email),
+    current: () => M.acc
+  };
 })();
