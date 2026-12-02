@@ -190,10 +190,35 @@ input[type=date],input[type=time]{color-scheme:dark}
 .bigempty{grid-column:1/-1;border:1px dashed var(--line2);border-radius:var(--r);padding:40px;text-align:center;color:var(--soft)}
 
 /* Kalender */
-.calgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:14px;align-items:start}
+.calgrid{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(280px,1fr);gap:14px;align-items:start}
 .wdays,.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
 .wdays span{font-size:12px;font-weight:700;color:var(--soft);text-align:center;padding-bottom:6px}
-.day{aspect-ratio:1.15;border-radius:10px;border:1px solid var(--line);background:var(--panel2);padding:7px 8px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;text-align:left;color:var(--text);transition:border-color .12s}
+.day{min-height:92px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);padding:6px 6px 7px;display:flex;flex-direction:column;justify-content:flex-start;gap:4px;cursor:pointer;text-align:left;color:var(--text);transition:border-color .12s;overflow:hidden}
+.evtitles{display:flex;flex-direction:column;gap:3px;min-width:0}
+.evt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;font-size:11.5px;font-weight:600;line-height:1.25;padding:3px 6px;border-radius:6px;overflow:hidden;word-break:break-word;background:var(--neon-bg);color:var(--neon);border-left:3px solid var(--neon)}
+.evt small{display:block;font-size:10.5px;opacity:.8;font-weight:700}
+.evt.p2{background:var(--yellow-bg);color:var(--yellow);border-left-color:var(--yellow)}
+.evt.p3{background:var(--red-bg);color:#ff7a90;border-left-color:var(--red)}
+.evmore{font-size:11px;color:var(--soft);padding-left:4px}
+.day .evdots{display:none}
+/* Startseite: Termine als Karten */
+.home-block{margin-bottom:14px}
+.evcards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.evcard{background:var(--panel2);border:1px solid var(--line);border-top:3px solid var(--neon);border-radius:12px;padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:4px;position:relative}
+.evcard.p2{border-top-color:var(--yellow)}
+.evcard.p3{border-top-color:var(--red)}
+.evcard:hover{border-color:var(--line2)}
+.evcard .evday{font-size:12.5px;font-weight:700;color:var(--neon)}
+.evcard.p2 .evday{color:var(--yellow)}
+.evcard.p3 .evday{color:#ff7a90}
+.evcard b{color:var(--ink);font-size:15px;padding-right:56px}
+.evcard p{font-size:13px;color:var(--soft);margin:0;white-space:pre-wrap}
+.evcard .tag{position:absolute;top:12px;right:12px}
+.evcards .empty{grid-column:1/-1;padding:6px 2px}
+.steps li em{font-style:normal;font-size:12px;flex:none}
+.steps-hint{margin-top:10px;font-size:12px}
+.shake{animation:shake .35s;border-color:var(--red)!important}
+@keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
 .day:hover{border-color:var(--line2)}
 .day.other{opacity:.35}
 .day.today .n{color:#031006;background:var(--neon);box-shadow:var(--glow)}
@@ -273,3 +298,22 @@ code{font-family:Consolas,monospace;font-size:12.5px;background:var(--panel2);pa
   .pwa .pagehead .row{width:100%}
 }
 .side .syncstat.act{background:none;color:var(--soft)}
+@media (max-width:760px){
+  .day{min-height:0;aspect-ratio:1;padding:4px}
+  .day .evtitles{display:none}
+  .day .evdots{display:flex}
+  .evcards{grid-template-columns:1fr}
+}
+/* E-Mail */
+select{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;color:var(--ink);outline:none;font:inherit}
+select:focus{border-color:var(--neon)}
+.sheet.wide{width:min(680px,94vw);max-height:92vh;overflow:auto}
+.mailaccs{display:flex;flex-direction:column;gap:14px}
+.mailacc{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.mailacc label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--soft)}
+.ok-badge{display:inline-block;font-size:11px;font-weight:700;color:var(--neon);background:var(--neon-bg);border-radius:20px;padding:1px 8px;margin-left:6px}
+.mailtpl{margin-top:14px}
+.mailtpl summary{cursor:pointer;color:var(--neon);font-weight:600;font-size:14px;margin-bottom:12px}
+#mail-search{font-weight:500}
+.cardhead{flex-wrap:wrap}
+@media (max-width:760px){ .cardhead h2{flex:1 1 100%} }

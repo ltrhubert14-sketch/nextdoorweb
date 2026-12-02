@@ -71,18 +71,33 @@ document.addEventListener('click', (e) => {
 function sortedIncome() {
   return [...D.income].sort((a, b) => a.date.localeCompare(b.date));
 }
-function candles() {
+function balance() {
+  return Math.round(D.income.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+}
+// Pro Tag ein Punkt: vom Tag vor dem ersten Eintrag (Start bei 0 €) bis heute
+function dailySeries() {
+  const inc = sortedIncome();
+  if (!inc.length) return [];
+  const byDay = {};
+  inc.forEach((e) => (byDay[e.date] = byDay[e.date] || []).push(e));
+  const start = parseDay(inc[0].date); start.setDate(start.getDate() - 1);
+  const lastEntry = parseDay(inc[inc.length - 1].date);
+  const today = parseDay(todayIso());
+  const end = lastEntry > today ? lastEntry : today;
+  const out = [];
   let bal = 0;
-  return sortedIncome().map((e) => {
+  for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const iso = isoDay(d);
+    const list = byDay[iso] || [];
     const open = bal;
-    bal = Math.round((bal + e.amount) * 100) / 100;
-    return { ...e, open, close: bal };
-  });
+    list.forEach((e) => { bal = Math.round((bal + e.amount) * 100) / 100; });
+    out.push({ date: iso, open, close: bal, entries: list });
+  }
+  return out;
 }
 
 function renderStats() {
-  const c = candles();
-  const bal = c.length ? c[c.length - 1].close : 0;
+  const bal = balance();
   const plus = D.income.filter((e) => e.amount > 0).reduce((s, e) => s + e.amount, 0);
   const minus = D.income.filter((e) => e.amount < 0).reduce((s, e) => s + e.amount, 0);
   const open = D.steps.filter((s) => !s.done).length;
@@ -135,8 +150,8 @@ $('#f-income').addEventListener('submit', (e) => {
   toast(amount > 0 ? `${eur(amount, true)} eingetragen – es geht nach oben!` : `${eur(amount)} als Ausgabe eingetragen`);
 });
 
-/* --- Kerzen-Chart --- */
-let chartBoxes = [];
+/* --- Einkommens-Skala: eine Linie, pro Tag ein Stück --- */
+let chartPts = [];
 function drawChart() {
   const cv = $('#chart');
   const box = cv.parentElement.getBoundingClientRect();
@@ -153,22 +168,23 @@ function drawChart() {
   const RED = css.getPropertyValue('--red').trim();
   const LINE = css.getPropertyValue('--line').trim();
   const SOFT = css.getPropertyValue('--soft').trim();
+  const FLAT = 'rgba(238,247,238,.55)';
 
-  const c = candles();
-  const padL = 8, padR = 74, padT = 14, padB = 30;
+  const days = dailySeries();
+  const padL = 8, padR = 74, padT = 16, padB = 30;
   const pw = W - padL - padR, ph = H - padT - padB;
-  chartBoxes = [];
+  chartPts = [];
 
   // Wertebereich (immer mit 0)
   let lo = 0, hi = 0;
-  c.forEach((k) => { lo = Math.min(lo, k.open, k.close); hi = Math.max(hi, k.open, k.close); });
+  days.forEach((d) => { lo = Math.min(lo, d.close); hi = Math.max(hi, d.close); });
   if (hi === lo) { hi += 10; lo -= 10; }
-  const span = hi - lo; hi += span * 0.12; lo -= span * 0.12;
+  const span = hi - lo; hi += span * 0.15; lo -= span * 0.15;
   const step = niceStep((hi - lo) / 5);
   lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
   const y = (v) => padT + (hi - v) / (hi - lo) * ph;
 
-  // Gitter + Achse
+  // Gitter + Achse rechts
   g.font = '12px Inter, sans-serif'; g.textBaseline = 'middle';
   for (let v = lo; v <= hi + 1e-9; v += step) {
     const yy = Math.round(y(v)) + .5;
@@ -177,61 +193,67 @@ function drawChart() {
     g.fillStyle = SOFT; g.textAlign = 'left';
     g.fillText(eur(Math.round(v * 100) / 100), padL + pw + 10, yy);
   }
-  // Null-Linie
   const y0 = Math.round(y(0)) + .5;
-  g.strokeStyle = 'rgba(238,247,238,.35)'; g.setLineDash([4, 4]);
+  g.strokeStyle = 'rgba(238,247,238,.3)'; g.setLineDash([4, 4]);
   g.beginPath(); g.moveTo(padL, y0); g.lineTo(padL + pw, y0); g.stroke(); g.setLineDash([]);
 
-  if (!c.length) {
+  if (!days.length) {
     g.fillStyle = SOFT; g.textAlign = 'center';
     g.fillText(pw < 420 ? 'Noch keine Einträge' : 'Noch keine Einträge – trag deinen ersten Gewinn oder Verlust ein.', padL + pw / 2, padT + ph / 2 - 20);
     return;
   }
 
-  // Kerzen
-  const slots = Math.max(c.length + 1, 8);
-  const sw = pw / slots;
-  const cw = Math.max(6, Math.min(34, sw * 0.58));
-  const xs = (i) => padL + sw * (i + 0.5);
+  const n = days.length;
+  const x = (i) => padL + 6 + (n === 1 ? pw / 2 : i * (pw - 12) / (n - 1));
+  days.forEach((d, i) => chartPts.push({ x: x(i), y: y(d.close), d }));
 
-  // Verlaufslinie der Schlusskurse
-  g.strokeStyle = 'rgba(238,247,238,.18)'; g.lineWidth = 1.5;
-  g.beginPath(); g.moveTo(padL, y(0));
-  c.forEach((k, i) => g.lineTo(xs(i), y(k.close)));
-  g.stroke();
+  // Fläche unter der Linie (leicht grün über 0, rot unter 0)
+  const grad = g.createLinearGradient(0, padT, 0, padT + ph);
+  const zero = Math.min(1, Math.max(0, (y0 - padT) / ph));
+  grad.addColorStop(0, 'rgba(57,255,106,.16)');
+  grad.addColorStop(zero, 'rgba(57,255,106,.02)');
+  grad.addColorStop(zero, 'rgba(255,59,92,.02)');
+  grad.addColorStop(1, 'rgba(255,59,92,.16)');
+  g.beginPath(); g.moveTo(chartPts[0].x, y0);
+  chartPts.forEach((p) => g.lineTo(p.x, p.y));
+  g.lineTo(chartPts[n - 1].x, y0); g.closePath();
+  g.fillStyle = grad; g.fill();
 
-  const labelEvery = Math.max(1, Math.ceil(50 / sw));
-  c.forEach((k, i) => {
-    const up = k.close >= k.open;
-    const col = up ? NEON : RED;
-    const x = xs(i);
-    const top = y(Math.max(k.open, k.close)), bot = y(Math.min(k.open, k.close));
-    const h = Math.max(2, bot - top);
-    // Docht
-    g.strokeStyle = col; g.lineWidth = 1.5;
-    g.beginPath(); g.moveTo(x, top - 6); g.lineTo(x, top + h + 6); g.stroke();
-    // Körper mit Glow
-    g.shadowColor = col; g.shadowBlur = 14;
-    g.fillStyle = col;
-    roundRect(g, x - cw / 2, top, cw, h, 3); g.fill();
-    g.shadowBlur = 0;
-    chartBoxes.push({ x0: x - sw / 2, x1: x + sw / 2, k, x, top });
-    if (i % labelEvery === 0 || i === c.length - 1) {
-      g.fillStyle = SOFT; g.textAlign = 'center';
-      g.fillText(fmtShort(k.date), x, H - padB / 2 + 2);
-    }
+  // Linie: jedes Tages-Stück einzeln eingefärbt
+  g.lineWidth = 2.5; g.lineCap = 'round'; g.lineJoin = 'round';
+  for (let i = 1; i < n; i++) {
+    const a = chartPts[i - 1], b = chartPts[i];
+    const col = b.d.close > a.d.close ? NEON : b.d.close < a.d.close ? RED : FLAT;
+    g.strokeStyle = col;
+    g.shadowColor = col === FLAT ? 'transparent' : col; g.shadowBlur = col === FLAT ? 0 : 10;
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  }
+  g.shadowBlur = 0;
+
+  // Punkte an Tagen mit Einträgen
+  chartPts.forEach((p) => {
+    if (!p.d.entries.length) return;
+    const col = p.d.close >= p.d.open ? NEON : RED;
+    g.fillStyle = '#050605'; g.strokeStyle = col; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y, 4, 0, Math.PI * 2); g.fill(); g.stroke();
   });
 
-  // Aktueller Stand als Preisschild rechts
-  const last = c[c.length - 1];
-  const ly = y(last.close);
-  const col = last.close >= 0 ? NEON : RED;
+  // Datum unten (so viele, wie Platz ist)
+  const every = Math.max(1, Math.ceil(54 / ((pw - 12) / Math.max(1, n - 1))));
+  g.fillStyle = SOFT; g.font = '12px Inter, sans-serif'; g.textAlign = 'center';
+  chartPts.forEach((p, i) => {
+    if (i === n - 1 || (i % every === 0 && n - 1 - i >= every * 0.6)) g.fillText(p.d.date === todayIso() ? 'Heute' : fmtShort(p.d.date), p.x, H - padB / 2 + 2);
+  });
+
+  // Aktueller Stand als Schild rechts
+  const last = chartPts[n - 1];
+  const col = last.d.close >= 0 ? NEON : RED;
   g.strokeStyle = col; g.setLineDash([2, 3]); g.lineWidth = 1;
-  g.beginPath(); g.moveTo(xs(c.length - 1) + cw / 2 + 4, ly); g.lineTo(padL + pw, ly); g.stroke(); g.setLineDash([]);
+  g.beginPath(); g.moveTo(last.x + 6, last.y); g.lineTo(padL + pw, last.y); g.stroke(); g.setLineDash([]);
   g.fillStyle = col;
-  roundRect(g, padL + pw + 4, ly - 11, padR - 8, 22, 6); g.fill();
+  roundRect(g, padL + pw + 4, last.y - 11, padR - 8, 22, 6); g.fill();
   g.fillStyle = '#031006'; g.font = '700 12px Inter, sans-serif'; g.textAlign = 'center';
-  g.fillText(eur(last.close), padL + pw + 4 + (padR - 8) / 2, ly + 1);
+  g.fillText(eur(last.d.close), padL + pw + 4 + (padR - 8) / 2, last.y + 1);
 }
 function niceStep(raw) {
   const p = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -244,54 +266,89 @@ function roundRect(g, x, y, w, h, r) {
   g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
-$('#chart').addEventListener('mousemove', (e) => {
-  const r = e.currentTarget.getBoundingClientRect();
-  const mx = e.clientX - r.left;
-  const hit = chartBoxes.find((b) => mx >= b.x0 && mx <= b.x1);
+function chartHover(clientX) {
+  const r = $('#chart').getBoundingClientRect();
+  const mx = clientX - r.left;
   const tip = $('#tip');
-  if (!hit) { tip.style.opacity = 0; return; }
-  const k = hit.k;
-  tip.innerHTML = `<b>${esc(k.note || 'Eintrag')}</b><br>${fmtLong(k.date)}<br>
-    <span style="color:${k.amount >= 0 ? 'var(--neon)' : 'var(--red)'};font-weight:700">${eur(k.amount, true)}</span> · Stand ${eur(k.close)}`;
+  if (!chartPts.length) { tip.style.opacity = 0; return; }
+  const p = chartPts.reduce((a, b) => (Math.abs(b.x - mx) < Math.abs(a.x - mx) ? b : a));
+  const d = p.d;
+  const diff = Math.round((d.close - d.open) * 100) / 100;
+  tip.innerHTML = `<b>${fmtLong(d.date)}</b><br>` +
+    (d.entries.length
+      ? d.entries.map((e) => `${esc(e.note || 'Eintrag')}: <span style="color:${e.amount >= 0 ? 'var(--neon)' : 'var(--red)'};font-weight:700">${eur(e.amount, true)}</span>`).join('<br>')
+      : '<span style="color:var(--soft)">Keine Einträge – Linie bleibt gerade</span>') +
+    `<br>Stand: <b>${eur(d.close)}</b>${diff ? ` (${eur(diff, true)})` : ''}`;
   tip.style.opacity = 1;
   const tw = tip.offsetWidth;
-  tip.style.left = Math.min(Math.max(hit.x - tw / 2, 0), r.width - tw) + 'px';
-  tip.style.top = Math.max(hit.top - tip.offsetHeight - 14, 0) + 'px';
-});
+  tip.style.left = Math.min(Math.max(p.x - tw / 2, 0), r.width - tw) + 'px';
+  tip.style.top = Math.max(p.y - tip.offsetHeight - 16, 0) + 'px';
+}
+$('#chart').addEventListener('mousemove', (e) => chartHover(e.clientX));
+$('#chart').addEventListener('touchstart', (e) => chartHover(e.touches[0].clientX), { passive: true });
 $('#chart').addEventListener('mouseleave', () => { $('#tip').style.opacity = 0; });
 new ResizeObserver(() => drawChart()).observe($('.chart-wrap'));
 
-/* --- Next Steps --- */
+/* --- Next Steps: offene oben, max. 3 erledigte bleiben stehen --- */
+const MAX_DONE = 3;
 function renderSteps() {
-  const list = [...D.steps].sort((a, b) => a.done - b.done);
-  $('#steps').innerHTML = list.length
-    ? list.map((s) => `<li class="${s.done ? 'done' : ''}" data-id="${s.id}">
-        <button class="check" data-toggle title="Erledigt"></button><span>${esc(s.text)}</span>
-        <button class="x" data-del title="Löschen">×</button></li>`).join('')
-    : '<li class="empty" style="background:none;border:0">Alles erledigt. Stark!</li>';
-  const left = D.steps.filter((s) => !s.done).length;
-  $('#steps-left').textContent = left ? `${left} offen` : '';
+  const open = D.steps.filter((s) => !s.done).sort((a, b) => String(a.created).localeCompare(String(b.created)));
+  const done = D.steps.filter((s) => s.done).sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')));
+  const item = (s) => `<li class="${s.done ? 'done' : ''}" data-id="${s.id}">
+      <button class="check" data-toggle title="${s.done ? 'Wieder öffnen' : 'Als erledigt markieren'}"></button><span>${esc(s.text)}</span>
+      ${s.done && s.doneAt ? `<em class="muted">${relDay(s.doneAt.slice(0, 10))}</em>` : ''}
+      <button class="x" data-del title="Löschen">×</button></li>`;
+  $('#steps').innerHTML = (open.length || done.length)
+    ? open.map(item).join('') + done.map(item).join('')
+    : '<li class="empty" style="background:none;border:0">Noch keine Steps – schreib oben rein, was als Nächstes ansteht.</li>';
+  $('#steps-left').textContent = open.length ? `${open.length} offen` : (done.length ? 'alles erledigt 💪' : '');
+}
+function trimDone() {
+  const done = D.steps.filter((s) => s.done).sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')));
+  const drop = new Set(done.slice(MAX_DONE).map((s) => s.id));
+  if (drop.size) D.steps = D.steps.filter((s) => !drop.has(s.id));
 }
 $('#f-step').addEventListener('submit', (e) => {
   e.preventDefault();
-  const v = e.target.text.value.trim(); if (!v) return;
+  const inp = e.target.text;
+  const v = inp.value.trim();
+  if (!v) { inp.focus(); inp.classList.add('shake'); setTimeout(() => inp.classList.remove('shake'), 400); toast('Schreib zuerst rein, was der nächste Schritt ist'); return; }
   D.steps.push({ id: uid(), text: v, done: false, created: new Date().toISOString() });
-  e.target.text.value = '';
+  inp.value = '';
   persist(); renderSteps(); renderStats();
 });
 $('#steps').addEventListener('click', (e) => {
   const li = e.target.closest('li[data-id]'); if (!li) return;
   const s = D.steps.find((x) => x.id === li.dataset.id);
-  if (e.target.closest('[data-toggle]')) s.done = !s.done;
-  else if (e.target.closest('[data-del]')) D.steps = D.steps.filter((x) => x !== s);
+  if (e.target.closest('[data-toggle]')) {
+    s.done = !s.done;
+    if (s.done) s.doneAt = new Date().toISOString(); else delete s.doneAt;
+    trimDone();
+  } else if (e.target.closest('[data-del]')) D.steps = D.steps.filter((x) => x !== s);
   else return;
   persist(); renderSteps(); renderStats();
 });
 
+/* --- Termine --- */
+function relDay(iso) {
+  const diff = Math.round((parseDay(iso) - parseDay(todayIso())) / 864e5);
+  if (diff === 0) return 'Heute';
+  if (diff === 1) return 'Morgen';
+  if (diff === -1) return 'Gestern';
+  if (diff > 1 && diff < 7) return parseDay(iso).toLocaleDateString('de-DE', { weekday: 'long' });
+  return parseDay(iso).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+}
 function evItem(ev, showDate = true) {
   return `<li class="p${ev.prio}" data-ev="${ev.id}">
     <div class="when">${showDate ? `<b>${fmtShort(ev.date)}</b>` : ''}${ev.time || 'ganztägig'}</div>
     <div class="what"><b>${esc(ev.name)}</b>${ev.desc ? `<p>${esc(ev.desc)}</p>` : ''}</div>
+    <span class="tag p${ev.prio}">${PRIO[ev.prio]}</span></li>`;
+}
+function evCard(ev) {
+  return `<li class="evcard p${ev.prio}" data-ev="${ev.id}">
+    <div class="evday">${relDay(ev.date)}${ev.time ? ` · ${ev.time} Uhr` : ''}</div>
+    <b>${esc(ev.name)}</b>
+    ${ev.desc ? `<p>${esc(ev.desc)}</p>` : ''}
     <span class="tag p${ev.prio}">${PRIO[ev.prio]}</span></li>`;
 }
 const sortEv = (a, b) => (a.date + (a.time || '00:00')).localeCompare(b.date + (b.time || '00:00'));
@@ -301,9 +358,10 @@ function renderHome() {
   $('#today').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   renderStats(); renderLedger(); renderSteps(); drawChart();
   const up = upcoming().slice(0, 4);
-  $('#home-events').innerHTML = up.length ? up.map((e) => evItem(e)).join('') : '<li class="empty" style="background:none;border:0;cursor:default">Keine Termine geplant.</li>';
+  $('#home-events').innerHTML = up.length ? up.map(evCard).join('') : '<li class="empty">Keine Termine geplant – trag mit „+ Termin“ euren nächsten ein.</li>';
   $('#cnt-saves').textContent = D.saves.length || '';
 }
+$('#home-add-event').onclick = () => openEvent(null, todayIso());
 
 /* ================= WORK TIME ================= */
 let wv = null;
@@ -359,6 +417,7 @@ $('#dots-menu').addEventListener('click', (e) => {
   $('#dots-menu').classList.remove('open');
   const s = savePlace(current, act === 'save');
   if (act === 'demo') requestDemo(s);
+  if (act === 'mail') openMail(s, true);
 });
 
 function savePlace(p, announce) {
@@ -423,6 +482,7 @@ function renderSaves() {
         <div class="acts">
           <button class="btn sm ghost pc-only" data-open>In Work Time öffnen</button>
           <button class="btn sm ghost" data-copy>Link kopieren</button>
+          <button class="btn sm ghost pc-only" data-mail>E-Mail-Entwurf</button>
           ${s.demoFile ? '<button class="btn sm pc-only" data-showdemo>Demo öffnen</button>' : '<button class="btn sm pc-only" data-demo>Demo bauen</button>'}
           <div class="grow"></div>
           <button class="x" data-del title="Löschen">×</button>
@@ -437,6 +497,7 @@ $('#saves').addEventListener('click', async (e) => {
   else if (e.target.closest('[data-copy]')) { await API.copy(s.url); toast('Link kopiert'); }
   else if (e.target.closest('[data-demo]')) requestDemo(s);
   else if (e.target.closest('[data-showdemo]')) API.openDemo(s.demoFile);
+  else if (e.target.closest('[data-mail]')) openMail(s, false);
   else if (e.target.closest('[data-status]')) {
     const keys = Object.keys(STATUS); s.status = keys[(keys.indexOf(s.status) + 1) % keys.length];
     persist(); renderSaves();
@@ -502,7 +563,9 @@ function renderCal() {
     const iso = isoDay(d);
     const evs = D.events.filter((e) => e.date === iso).sort(sortEv);
     html += `<button class="day ${d.getMonth() !== m ? 'other' : ''} ${iso === t ? 'today' : ''} ${iso === selDay && !showAll ? 'sel' : ''}" data-day="${iso}">
-      <span class="n">${d.getDate()}</span><span class="evdots">${evs.map((e) => `<i class="p${e.prio}"></i>`).join('')}</span></button>`;
+      <span class="n">${d.getDate()}</span>
+      <span class="evtitles">${evs.slice(0, 3).map((e) => `<span class="evt p${e.prio}" title="${esc((e.time ? e.time + ' ' : '') + e.name)}">${e.time ? `<small>${e.time}</small> ` : ''}${esc(e.name)}</span>`).join('')}${evs.length > 3 ? `<span class="evmore">+${evs.length - 3} weitere</span>` : ''}</span>
+      <span class="evdots">${evs.map((e) => `<i class="p${e.prio}"></i>`).join('')}</span></button>`;
   }
   $('#days').innerHTML = html;
   $('#cal-all').classList.toggle('on', showAll);
@@ -601,6 +664,145 @@ $('#f-settings').addEventListener('submit', (e) => {
   D.settings.startPlace = f.startPlace.value.trim() || 'Merzenich';
   D.settings.promptTemplate = f.promptTemplate.value;
   persist(); toast('Einstellungen gespeichert');
+});
+
+/* ================= E-MAIL-ENTWÜRFE (nur PC) ================= */
+const MAIL_DEFAULTS = {
+  subject: 'Eure neue Website – Demo für {name}',
+  body:
+    'Hallo {name}-Team,\n\n' +
+    'vielen Dank für das nette Gespräch! Wie besprochen schicke ich euch hier die Demo-Website, ' +
+    'die wir für euch gebaut haben – einfach die Datei im Anhang öffnen.\n\n' +
+    'So läuft es bei uns:\n' +
+    '• Ihr zahlt erst, wenn euch die Website gefällt.\n' +
+    '• Danach Basis für 20 € im Monat oder Standard für 30 € im Monat – die Domain ist immer dabei.\n' +
+    '• Änderungswünsche setzen wir innerhalb von 1–3 Werktagen um.\n\n' +
+    'Meldet euch gerne, wenn ihr Fragen habt oder etwas anders haben möchtet.\n\n' +
+    'Viele Grüße\n{absender}\nNextDoorWeb · nextdoorweb.de'
+};
+let mailAccs = [];
+let mailSave = null;
+
+async function loadMailAccounts() {
+  if (!API.mailAccounts) return;
+  const r = await API.mailAccounts();
+  mailAccs = r.ok ? r.data : [];
+  renderMailAccounts();
+}
+function renderMailAccounts() {
+  const box = $('#mail-accounts');
+  if (!box) return;
+  box.innerHTML = mailAccs.map((a, i) => `
+    <form class="mailacc" data-i="${i}">
+      <div class="two">
+        <label>E-Mail-Adresse<input name="address" value="${esc(a.address)}" required></label>
+        <label>Name (Absender)<input name="name" value="${esc(a.name || '')}"></label>
+      </div>
+      <div class="two">
+        <label>Passwort ${a.hasPassword ? '<span class="ok-badge">gespeichert</span>' : '<span class="muted">(noch keins)</span>'}
+          <input name="password" type="password" autocomplete="new-password" placeholder="${a.hasPassword ? 'leer lassen = behalten' : 'Passwort des Postfachs'}"></label>
+        <label>Server (IMAP)<input name="host" value="${esc(a.host)}"></label>
+      </div>
+      <div class="row"><button class="btn sm" type="submit">Speichern &amp; testen</button><span class="muted" data-res></span></div>
+    </form>`).join('');
+}
+$('#mail-accounts')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const old = mailAccs[f.dataset.i];
+  const res = f.querySelector('[data-res]');
+  res.textContent = 'Speichere …';
+  const r = await API.mailSetAccount({ oldAddress: old.address, address: f.address.value, name: f.name.value, host: f.host.value, port: 993, password: f.password.value });
+  if (!r.ok) { res.textContent = '❌ ' + r.error; return; }
+  mailAccs = r.data;
+  renderMailAccounts();
+  const res2 = $(`#mail-accounts form[data-i="${f.dataset.i}"] [data-res]`);
+  const acc = mailAccs[f.dataset.i];
+  if (!acc.hasPassword) { res2.textContent = 'Gespeichert – Passwort fehlt noch.'; return; }
+  res2.textContent = 'Teste Verbindung …';
+  const t = await API.mailTest(acc.address);
+  res2.textContent = t.ok ? `✅ Verbindung klappt – Entwürfe landen in „${t.data.drafts}“` : '❌ ' + t.error;
+});
+
+function renderMailTemplate() {
+  const f = $('#f-mailtpl');
+  if (!f) return;
+  f.subject.value = D.settings.mailSubject || MAIL_DEFAULTS.subject;
+  f.body.value = D.settings.mailBody || MAIL_DEFAULTS.body;
+}
+$('#f-mailtpl')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  D.settings.mailSubject = e.target.subject.value;
+  D.settings.mailBody = e.target.body.value;
+  persist(); toast('E-Mail-Vorlage gespeichert');
+});
+
+async function openMail(s, fromMap) {
+  if (!API.mailDraft) return;
+  mailSave = s;
+  await loadMailAccounts();
+  const f = $('#f-mail');
+  $('#mail-for').textContent = s.name;
+  // Absender
+  const lastFrom = D.settings.mailFrom;
+  $('#mail-from').innerHTML = mailAccs.map((a) => `<option value="${esc(a.address)}" ${a.address === lastFrom ? 'selected' : ''}>${esc(a.address)}${a.hasPassword ? '' : ' (kein Passwort)'}</option>`).join('');
+  // Demo-Anhang: verknüpfte Demo oder passend zum Namen
+  const demos = (await API.listDemos(D.settings.demosFolder)).demos;
+  const slugName = NDWSync.slug(s.name);
+  const guess = s.demoFile || demos.find((d) => { const ds = NDWSync.slug(d.name); return ds.includes(slugName) || slugName.includes(ds); })?.file || '';
+  $('#mail-demo').innerHTML = '<option value="">Keine Demo anhängen</option>' +
+    demos.map((d) => `<option value="${esc(d.file)}" ${d.file === guess ? 'selected' : ''}>${esc(prettyName(d.name))}</option>`).join('');
+  // Text
+  const fill = (t) => t.replaceAll('{name}', s.name).replaceAll('{absender}', (mailAccs.find((a) => a.address === $('#mail-from').value)?.name) || 'Euer NextDoorWeb-Team');
+  f.subject.value = fill(D.settings.mailSubject || MAIL_DEFAULTS.subject);
+  f.body.value = fill(D.settings.mailBody || MAIL_DEFAULTS.body);
+  f.to.value = s.email || '';
+  $('#mail-found').innerHTML = '';
+  $('#mail-modal').hidden = false;
+
+  // E-Mail-Adresse suchen: Website aus Google Maps holen, dann Website + Impressum durchsuchen
+  const search = $('#mail-search');
+  let website = s.website || '';
+  if (!website && fromMap && wv && wv !== 'none') {
+    try { website = await wv.executeJavaScript(`(document.querySelector('a[data-item-id="authority"]')||{}).href||''`); } catch {}
+    if (website) { s.website = website; persist(); }
+  }
+  if (s.email) { search.textContent = ''; return; }
+  if (!website) { search.textContent = 'Keine Website bei Google Maps eingetragen – E-Mail bitte selbst eintragen (z. B. nach dem Gespräch erfragt).'; return; }
+  search.textContent = `Suche E-Mail auf ${new URL(website).hostname} …`;
+  const r = await API.mailFind(website);
+  if (mailSave !== s) return;
+  const emails = r.ok ? r.data.emails : [];
+  $('#mail-found').innerHTML = emails.map((e) => `<option value="${esc(e)}">`).join('');
+  if (emails.length) {
+    if (!f.to.value) f.to.value = emails[0];
+    search.textContent = emails.length > 1 ? `Gefunden: ${emails.join(', ')}` : `Gefunden im Impressum/auf der Website ✔`;
+  } else search.textContent = `Auf der Website keine E-Mail gefunden${r.ok ? '' : ' (' + r.error + ')'} – bitte selbst eintragen.`;
+}
+$('#mail-from').addEventListener('change', () => {
+  const f = $('#f-mail');
+  const name = mailAccs.find((a) => a.address === $('#mail-from').value)?.name;
+  const others = mailAccs.map((a) => a.name).filter(Boolean);
+  for (const o of others) if (o !== name) f.body.value = f.body.value.replace(new RegExp('\\n' + o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\n'), '\n' + name + '\n');
+});
+function closeMail() { $('#mail-modal').hidden = true; mailSave = null; }
+$('#mail-cancel').onclick = closeMail;
+$('#mail-modal').addEventListener('mousedown', (e) => { if (e.target.id === 'mail-modal') closeMail(); });
+$('#f-mail').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target, s = mailSave;
+  const btn = $('#mail-save');
+  btn.disabled = true; btn.textContent = 'Speichere Entwurf …';
+  const r = await API.mailDraft({
+    from: f.from.value, to: f.to.value.trim(), subject: f.subject.value, text: f.body.value,
+    attachments: f.demo.value ? [f.demo.value] : []
+  });
+  btn.disabled = false; btn.textContent = 'Als Entwurf speichern';
+  if (!r.ok) { toast('Entwurf ging nicht: ' + r.error); return; }
+  D.settings.mailFrom = f.from.value;
+  if (s) { if (f.to.value.trim()) s.email = f.to.value.trim(); s.mailDraftAt = new Date().toISOString(); }
+  persist(); renderSaves(); closeMail();
+  toast(`Entwurf liegt in ${f.from.value} → „${r.data.folder}“. Jetzt dort prüfen und selbst abschicken.`);
 });
 
 /* ================= SYNC (Supabase) ================= */
@@ -760,7 +962,7 @@ $('#login-box').addEventListener('click', async (e) => {
   D.settings = D.settings || {};
   $('#f-income').date.value = todayIso();
   renderHome(); renderSaves(); renderCal();
-  if (API.isDesktop) renderSettings();
+  if (API.isDesktop) { renderSettings(); renderMailTemplate(); loadMailAccounts(); }
   renderDemos();
   renderLogin();
   // Änderungen vom MCP-Server (Claude meldet fertige Demo) live übernehmen

@@ -44,9 +44,17 @@
         <button class="btn work-btn pc-only" data-go="work"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>WORK TIME</button>
       </div>
 
-      <div class="stats" id="stats"></div>
+      <!-- 1) Nächste Termine -->
+      <div class="card home-block">
+        <div class="cardhead"><h2>Nächste Termine</h2>
+          <div class="row"><button class="btn sm ghost" id="home-add-event">+ Termin</button><button class="link" data-go="cal">Kalender →</button></div>
+        </div>
+        <ul class="evcards" id="home-events"></ul>
+      </div>
 
-      <div class="grid-home">
+      <!-- 2) Einkommen -->
+      <div class="stats" id="stats"></div>
+      <div class="grid-home home-block">
         <div class="card chart-card">
           <div class="cardhead">
             <h2>Einkommen</h2>
@@ -69,20 +77,17 @@
           </form>
           <div class="ledger" id="ledger"></div>
         </div>
+      </div>
 
-        <div class="card">
-          <div class="cardhead"><h2>Next Steps</h2><span class="muted" id="steps-left"></span></div>
-          <form id="f-step" class="addrow">
-            <input name="text" placeholder="Neuer Schritt …" autocomplete="off">
-            <button class="btn sm" type="submit">+</button>
-          </form>
-          <ul class="steps" id="steps"></ul>
-        </div>
-
-        <div class="card">
-          <div class="cardhead"><h2>Nächste Termine</h2><button class="link" data-go="cal">Kalender →</button></div>
-          <ul class="evlist" id="home-events"></ul>
-        </div>
+      <!-- 3) Next Steps -->
+      <div class="card">
+        <div class="cardhead"><h2>Next Steps</h2><span class="muted" id="steps-left"></span></div>
+        <form id="f-step" class="addrow">
+          <input name="text" placeholder="Nächster Schritt, z. B. „Demo für Dindar fertig machen“" autocomplete="off">
+          <button class="btn sm" type="submit" title="Step hinzufügen">+ Hinzufügen</button>
+        </form>
+        <ul class="steps" id="steps"></ul>
+        <p class="muted steps-hint">Abgehakte Steps bleiben noch kurz stehen – ab dem 4. erledigten verschwindet der älteste.</p>
       </div>
     </section>
 
@@ -106,6 +111,7 @@
             <div class="menu" id="dots-menu">
               <button data-act="save"><svg viewBox="0 0 24 24"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg>Speichern</button>
               <button data-act="demo"><svg viewBox="0 0 24 24"><path d="m12 3 2.2 5.6L20 9l-4.5 3.8L17 19l-5-3.2L7 19l1.5-6.2L4 9l5.8-.4Z"/></svg>Demo bauen lassen</button>
+              <button data-act="mail"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>E-Mail-Entwurf</button>
             </div>
           </div>
         </div>
@@ -167,6 +173,18 @@
         <div class="cardhead"><h2>Sync mit Robin (alle Geräte)</h2><span class="muted" id="sync-info"></span></div>
         <div id="login-box"></div>
       </div>
+      <div class="card narrow pc-only" style="margin-bottom:14px">
+        <div class="cardhead"><h2>E-Mail-Konten</h2><span class="muted">nur für Entwürfe – es wird nichts automatisch verschickt</span></div>
+        <div id="mail-accounts" class="mailaccs"></div>
+        <details class="mailtpl">
+          <summary>Vorlage für E-Mail-Entwürfe bearbeiten</summary>
+          <form id="f-mailtpl" class="form">
+            <label>Betreff<input name="subject"></label>
+            <label>Text <span class="muted">({name} = Laden, {absender} = euer Name)</span><textarea name="body" rows="12"></textarea></label>
+            <button class="btn sm" type="submit">Vorlage speichern</button>
+          </form>
+        </details>
+      </div>
       <div class="card narrow pc-only">
         <form id="f-settings" class="form">
           <label>Demo-Ordner
@@ -208,6 +226,31 @@
           <div class="grow"></div>
           <button type="button" class="btn sm ghost" id="ev-cancel">Abbrechen</button>
           <button type="submit" class="btn sm">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="mail-modal" hidden>
+    <div class="sheet wide">
+      <form id="f-mail" class="form">
+        <h2>E-Mail-Entwurf</h2>
+        <p class="muted" id="mail-for"></p>
+        <label>An
+          <input name="to" list="mail-found" placeholder="E-Mail-Adresse des Ladens" autocomplete="off">
+          <datalist id="mail-found"></datalist>
+          <span class="muted" id="mail-search"></span>
+        </label>
+        <div class="two">
+          <label>Von<select name="from" id="mail-from"></select></label>
+          <label>Demo anhängen<select name="demo" id="mail-demo"></select></label>
+        </div>
+        <label>Betreff<input name="subject" required></label>
+        <label>Text<textarea name="body" rows="11" required></textarea></label>
+        <p class="muted">Wird als <b>Entwurf</b> in eurem Postfach gespeichert. Ihr schaut ihn euch dort an und schickt ihn selbst ab.</p>
+        <div class="row end">
+          <button type="button" class="btn sm ghost" id="mail-cancel">Abbrechen</button>
+          <button type="submit" class="btn sm" id="mail-save">Als Entwurf speichern</button>
         </div>
       </form>
     </div>
