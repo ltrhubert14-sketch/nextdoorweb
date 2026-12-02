@@ -184,7 +184,7 @@ function drawChart() {
 
   if (!c.length) {
     g.fillStyle = SOFT; g.textAlign = 'center';
-    g.fillText('Noch keine Einträge – trag rechts deinen ersten Gewinn oder Verlust ein.', padL + pw / 2, padT + ph / 2 - 20);
+    g.fillText(pw < 420 ? 'Noch keine Einträge' : 'Noch keine Einträge – trag deinen ersten Gewinn oder Verlust ein.', padL + pw / 2, padT + ph / 2 - 20);
     return;
   }
 
