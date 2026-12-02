@@ -29,6 +29,7 @@
     <button data-page="demos"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>Demos<span class="count" id="cnt-demos"></span></button>
     <button data-page="cal"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Kalender</button>
     <button data-page="mail" class="pc-only"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>E-Mail<span class="count" id="cnt-mail"></span></button>
+    <button data-page="goneo" class="pc-only"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>goneo &amp; Website</button>
     <div class="grow"></div>
     <button class="syncstat off" id="sync-status" data-page="settings" title="Sync-Status"><i></i><span>Sync …</span></button>
     <button data-page="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>Einstellungen</button>
@@ -193,6 +194,25 @@
         <div class="mlist" id="mlist"></div>
         <div class="mread" id="mread"><div class="mempty">Wähle links eine E-Mail aus.</div></div>
       </div>
+    </section>
+
+    <!-- GONEO: Kundencenter + Website-Dateien (FTP) -->
+    <section class="page" id="page-goneo">
+      <div class="gtop">
+        <div class="seg" id="g-tabs">
+          <button type="button" data-tab="kc" class="on plus">goneo-Kundencenter</button>
+          <button type="button" data-tab="ftp">Website-Dateien (FTP)</button>
+        </div>
+        <div class="grow"></div>
+        <div class="row" id="g-kc-tools">
+          <button class="icon" id="g-back" title="Zurück"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button class="icon" id="g-reload" title="Neu laden"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button>
+          <button class="btn sm ghost" id="g-home">Kundencenter</button>
+          <button class="btn sm ghost" id="g-webmail">Webmail</button>
+        </div>
+      </div>
+      <div class="gpane" id="g-kc"></div>
+      <div class="gpane" id="g-ftp" hidden></div>
     </section>
 
     <!-- EINSTELLUNGEN -->
@@ -373,5 +393,6 @@
   <script src="app.js"></script>
   <script src="mailbox.js"></script>
   <script src="extras.js"></script>
+  <script src="goneo.js"></script>
 </body>
 </html>
