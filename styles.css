@@ -588,3 +588,40 @@ select:focus{border-color:var(--neon)}
 .pcats th{color:var(--soft);font-weight:600}
 .offok{color:var(--neon);font-weight:600}
 .offno{color:var(--yellow);font-weight:600}
+
+/* ---------- Kunden-Seite ---------- */
+.kmonth{align-items:center;gap:8px}
+.kmonth b{min-width:140px;text-align:center;color:var(--ink)}
+.klist{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.krow{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.krow.open{border-color:var(--line2)}
+.khead{display:grid;grid-template-columns:minmax(180px,1.1fr) minmax(170px,.9fr) minmax(300px,1.4fr);gap:16px;align-items:center;padding:14px 16px}
+.kname{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:none;border:0;color:var(--ink);font:inherit;text-align:left;cursor:pointer;padding:6px 0;min-height:44px}
+.kname b{font-size:15.5px}
+.kchev{color:var(--soft);width:12px}
+.kbar{display:flex;flex-direction:column;gap:4px}
+.kmin{font-weight:700;color:var(--ink);font-size:14px}
+.ktrack{height:6px;border-radius:6px;background:var(--bg);border:1px solid var(--line2);overflow:hidden}
+.ktrack i{display:block;height:100%;background:var(--neon);border-radius:6px;transition:width .3s}
+.kbar.warn .ktrack i{background:var(--yellow)}
+.kbar.over .ktrack i{background:var(--red)}
+.kbar.over .kmin,.kover{color:var(--red)}
+.kover{font-size:12px;font-weight:600}
+.kadd{display:grid;grid-template-columns:76px 1fr auto;gap:8px}
+.kbody{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:4px 16px 18px;border-top:1px solid var(--line)}
+.kbody section{padding-top:14px;display:flex;flex-direction:column;gap:10px}
+.kbody h3{font-size:14px;display:flex;gap:8px;align-items:baseline}
+.klog,.ktodos{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.klog li{display:grid;grid-template-columns:48px 58px 1fr auto;gap:8px;align-items:center;font-size:14px}
+.klog .kd{color:var(--soft)}
+.klog .kw{color:var(--text);overflow-wrap:anywhere}
+.ktodos li{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.ktodos label{display:flex;gap:8px;align-items:center;cursor:pointer;min-height:36px}
+.ktodos input{width:18px;height:18px;accent-color:var(--neon)}
+.ktodos li.done span{text-decoration:line-through;color:var(--soft)}
+.ktodoadd{display:grid;grid-template-columns:1fr auto;gap:8px}
+.kdate{display:flex;align-items:center;gap:8px}
+.kdate input{width:auto}
+.icon.sm{width:30px;height:30px;border-radius:8px}
+@media (max-width:1180px){ .khead{grid-template-columns:1fr 1fr} .kadd{grid-column:1/-1} .kbody{grid-template-columns:1fr 1fr} }
+@media (max-width:760px){ .khead,.kbody{grid-template-columns:1fr} .kmonth b{min-width:0} .kadd{grid-template-columns:90px 1fr} .kadd input[name=what]{grid-column:1/-1;order:-1} }
