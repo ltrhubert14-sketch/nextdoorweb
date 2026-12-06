@@ -3,7 +3,10 @@
    Gespeichert wird:
    - s.vdaten   = { feld: wert }   Kundendaten für Verträge (am Laden, wird mit Robin synchronisiert)
    - s.knr      = 'K-001'          Kundennummer (ab der ersten Rechnung)
-   - s.dokumente = [{ id, vorlage, titel, datum, rel, nr, betrag }]  erstellte PDFs
+   - s.dokumente = [{ id, vorlage, titel, datum, zeit, rel, pc, cloud, geloescht, nr, betrag }]  erstellte PDFs (Kunde)
+   - D.docs      = interne Unterlagen (z. B. Vertraulichkeit), gleicher Aufbau, eigener Sync-Typ „doc“
+     zeit = Zeitpunkt der Erstellung · pc = Gerät, auf dem das PDF erstellt wurde · cloud = Kopie im privaten Speicher
+     geloescht = auf dem erstellenden PC aus dem Ordner gelöscht (Eintrag bleibt für immer in der Liste)
    - D.settings.firma = { fInhaber, fIban, fBic, fSteuer }  Bankdaten – nur auf diesem Gerät
    PDFs landen unter Dokumente\NextDoorWeb\Verträge\<Kunde>\ (PC). Auf Handy/iPad: Drucken / „Als PDF sichern“. */
 'use strict';
@@ -116,7 +119,19 @@
   }
 
   /* ---------- Rechnung ---------- */
-  const allDocs = () => [...D.saves.flatMap((s) => (s.dokumente || []).map((d) => ({ ...d, save: s }))), ...(D.settings.internDocs || []).map((d) => ({ ...d, save: null }))];
+  const deviceId = () => D.settings.deviceId || (D.settings.deviceId = uid());
+  // früher lagen interne Unterlagen nur auf diesem Gerät (D.settings.internDocs) -> jetzt D.docs, wird mit Robin synchronisiert
+  function ensureDocs() {
+    D.docs = D.docs || [];
+    const old = D.settings.internDocs;
+    if (!old) return;
+    for (const d of old) if (!D.docs.some((x) => x.id === d.id)) D.docs.push({ ...d, pc: d.pc || deviceId() });
+    delete D.settings.internDocs;
+    persist();
+  }
+  const allDocs = () => { ensureDocs(); return [...D.saves.flatMap((s) => (s.dokumente || []).map((d) => ({ ...d, save: s }))), ...D.docs.map((d) => ({ ...d, save: null }))]; };
+  const allRecs = () => { ensureDocs(); return [...D.saves.flatMap((s) => s.dokumente || []), ...D.docs]; };
+  const findDoc = (id, sid) => { ensureDocs(); const s = sid && D.saves.find((x) => x.id === sid); return ((s ? s.dokumente : D.docs) || []).find((x) => x.id === id); };
   function nextInvoiceNr(year) {
     let max = 0;
     for (const d of allDocs()) { const m = /^ND-(\d{4})-(\d+)$/.exec(d.nr || ''); if (m && m[1] === String(year)) max = Math.max(max, +m[2]); }
@@ -294,7 +309,10 @@
   }
   function renderList() {
     st = null;
-    const docs = allDocs().sort((a, b) => String(b.datum).localeCompare(String(a.datum))).slice(0, 12);
+    const all = allDocs().sort((a, b) => docTime(b) - docTime(a));
+    const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
+    listPage = Math.max(0, Math.min(listPage, pages - 1));
+    const docs = all.slice(listPage * PER_PAGE, (listPage + 1) * PER_PAGE);
     const cnt = (id) => allDocs().filter((d) => d.vorlage === id).length;
     root().innerHTML = `
       <div class="vcards">${V.map((t) => `
@@ -305,16 +323,96 @@
         </button>`).join('')}
       </div>
       <div class="card vrecent">
-        <div class="cardhead"><h2>Zuletzt erstellt</h2>${API.docShow ? '<button class="btn sm ghost" id="v-folder">Ordner öffnen</button>' : ''}</div>
+        <div class="cardhead"><h2>Zuletzt erstellt${all.length ? `<span class="muted">${all.length} insgesamt</span>` : ''}</h2>${API.docShow ? '<button class="btn sm ghost" id="v-folder">Ordner öffnen</button>' : ''}</div>
+        ${SYNC && SYNC.docKindMissing ? '<p class="vnote">⚠ Interne Unterlagen (z. B. Vertraulichkeit) kommen erst bei Robin an, wenn in Supabase einmal das SQL aus supabase/setup.sql ausgeführt wurde.</p>' : ''}
         ${docs.length ? `<ul class="vdocs">${docs.map((d) => docItem(d, d.save)).join('')}</ul>` : '<p class="empty">Noch nichts erstellt. Oben eine Vorlage wählen.</p>'}
+        ${pages > 1 ? `<div class="vpager"><button class="btn sm ghost" data-vpage="-1" ${listPage ? '' : 'disabled'}>‹ Neuere</button><span class="muted">Seite ${listPage + 1} von ${pages}</span><button class="btn sm ghost" data-vpage="1" ${listPage < pages - 1 ? '' : 'disabled'}>Ältere ›</button></div>` : ''}
       </div>`;
+    checkFiles();
   }
   function docItem(d, s) {
-    return `<li data-doc="${esc(d.id)}" data-sid="${s ? s.id : ''}">
-      <span class="d">${esc(de(d.datum))}</span>
+    const canOpen = !d.geloescht && d.rel && (API.docOpen || d.cloud);
+    const right = d.geloescht ? '<span class="tg red" title="Die PDF-Datei wurde aus dem Ordner gelöscht. Der Eintrag bleibt als Nachweis stehen.">Datei gelöscht</span>'
+      : canOpen ? `<button class="btn sm ghost" data-doc-open>Öffnen</button>${API.docShow ? '<button class="link" data-doc-show>Ordner</button>' : ''}`
+      : `<span class="muted">${d.rel ? 'PDF liegt am PC' : 'nur gedruckt, kein PDF'}</span>`;
+    return `<li data-doc="${esc(d.id)}" data-sid="${s ? s.id : ''}"${d.geloescht ? ' class="gone"' : ''}>
+      <span class="d">${stamp(d)}</span>
       <span class="n"><b>${esc(d.titel)}</b>${s && !s._intern ? ` · ${esc(s.name)}` : ''}${d.betrag ? ` · ${eur(d.betrag)}` : ''}</span>
-      ${d.rel && API.docOpen ? '<button class="btn sm ghost" data-doc-open>Öffnen</button><button class="link" data-doc-show>Ordner</button>' : `<span class="muted">${d.rel ? 'PDF liegt am PC' : 'nur gedruckt, kein PDF'}</span>`}
+      ${right}
     </li>`;
+  }
+
+  /* ---------- Liste „Zuletzt erstellt“: bleibt für immer, Uhrzeit, gelöschte Dateien, Kopie für Robin ---------- */
+  const PER_PAGE = 10;
+  let listPage = 0;
+  const CLOUD = 'demos';
+  const docTime = (d) => (d.zeit ? Date.parse(d.zeit) : parseDay(d.datum || '1970-01-01').getTime());
+  const stamp = (d) => {
+    if (!d.zeit) return esc(de(d.datum));
+    const t = new Date(d.zeit);
+    return `${esc(de(isoDay(t)))}<small>${pad(t.getHours())}:${pad(t.getMinutes())} Uhr</small>`;
+  };
+  const signedIn = async () => !!(SYNC && SYNC.configured && await SYNC.user());
+  async function cloudUp(d, bytes) {
+    if (!bytes || !(await signedIn())) return false;
+    const key = '_dokumente/' + d.id + '.pdf';
+    const { error } = await SYNC.sb.storage.from(CLOUD).upload(key, new Blob([bytes], { type: 'application/pdf' }), { upsert: true, contentType: 'application/pdf' });
+    if (error) { console.warn('PDF-Kopie in die Cloud ging nicht:', error.message); return false; }
+    d.cloud = key;
+    return true;
+  }
+  async function cloudDown(key) {
+    const { data, error } = await SYNC.sb.storage.from(CLOUD).download(key);
+    if (error) throw new Error(error.message);
+    return data; // Blob
+  }
+  // Nur der PC, auf dem ein PDF erstellt wurde, entscheidet über „Datei gelöscht“ (Robin sieht es per Sync).
+  // Dabei auch fehlende Cloud-Kopien nachholen (z. B. ältere PDFs oder wenn beim Speichern kein Internet da war).
+  let checking = false;
+  async function checkFiles() {
+    if (!API.docExists || checking) return;
+    checking = true;
+    let changed = false;
+    try {
+      const dev = deviceId();
+      for (const d of allRecs()) {
+        if (!d.rel) continue;
+        const here = await API.docExists(d.rel);
+        if (!d.pc && here) { d.pc = dev; changed = true; } // ältere Einträge: liegt die Datei hier, wurde sie hier erstellt
+        if (d.pc !== dev) continue;
+        if (!here && !d.geloescht) { d.geloescht = new Date().toISOString(); changed = true; }
+        else if (here && d.geloescht) { delete d.geloescht; changed = true; }
+        if (here && !d.cloud && API.docRead) {
+          const r = await API.docRead(d.rel);
+          if (r.ok && r.data && await cloudUp(d, r.data)) changed = true;
+        }
+      }
+    } catch (e) { console.warn('Dateien prüfen:', e); }
+    finally { checking = false; }
+    if (changed) { persist(); if (listShown()) renderList(); }
+  }
+  const listShown = () => !st && !!$('#page-vertraege.act');
+  async function openDoc(d, show) {
+    if (d.geloescht) { toast('Die Datei wurde gelöscht'); return; }
+    try {
+      if (API.docOpen) {
+        if (!(await API.docExists(d.rel))) {
+          if (!d.cloud) { toast('Datei ist nicht auf diesem PC'); return; }
+          if (!(await signedIn())) { toast('Bitte zuerst unter Einstellungen anmelden'); return; }
+          const blob = await cloudDown(d.cloud);
+          const w = await API.docPut(d.rel, new Uint8Array(await blob.arrayBuffer()));
+          if (!w.ok) { toast('Speichern ging nicht: ' + w.error); return; }
+        }
+        const r = show ? await API.docShow(d.rel) : await API.docOpen(d.rel);
+        if (!r.ok) toast('Datei nicht gefunden');
+        return;
+      }
+      if (!d.cloud) { toast('PDF liegt nur am PC'); return; }
+      if (!(await signedIn())) { toast('Bitte zuerst unter Einstellungen anmelden'); return; }
+      const url = URL.createObjectURL(await cloudDown(d.cloud));
+      const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) { toast('PDF ging nicht auf: ' + err.message); }
   }
   function fieldsFor(t) {
     const seen = [], map = MAP[t.id] || [];
@@ -428,17 +526,20 @@
     const titel = docTitle(t);
     // PC: der Hauptprozess zählt die echten PDF-Seiten und passt ein; Handy/Browser: Schätzung
     const html = API.pdfSave ? page(titel, res.html) : await fitPage(titel, res.html);
-    const rec = { id: uid(), vorlage: t.id, titel, datum: todayIso() };
+    const rec = { id: uid(), vorlage: t.id, titel, datum: todayIso(), zeit: new Date().toISOString(), pc: deviceId() };
+    let bytes = null;
     if (API.pdfSave) {
       $('#v-save').disabled = true;
       const r = await API.pdfSave({ html, fit: true, folder: ['Verträge', s ? s.name : 'Intern'], name: titel + (s ? ' – ' + s.name : '') });
       $('#v-save').disabled = false;
       if (!r.ok) { toast('PDF ging nicht: ' + r.error); return; }
       rec.rel = r.data.rel;
+      bytes = r.data.bytes;
     } else printHtml(html);
     if (t.id === 'rechnung') bookInvoice(rec);
     if (s) { s.dokumente = [...(s.dokumente || []), rec]; persist(); renderSaves(); }
-    else { D.settings.internDocs = [...(D.settings.internDocs || []), rec]; persist(); }
+    else { ensureDocs(); D.docs.push(rec); persist(); }
+    if (bytes) cloudUp(rec, bytes).then((ok) => { if (ok) persist(); });
     toast(rec.rel ? `✔ Gespeichert: ${titel}` : '✔ Druckansicht geöffnet');
     if (rec.rel) API.docOpen(rec.rel);
     renderEditor();
@@ -479,13 +580,14 @@
     if (e.target.closest('#v-back')) { renderList(); return; }
     if (e.target.closest('#v-save')) { saveDoc(); return; }
     if (e.target.closest('#v-folder')) { API.docShow('Verträge'); return; }
+    const pg = e.target.closest('[data-vpage]');
+    if (pg) { listPage += +pg.dataset.vpage; renderList(); $('#page-vertraege .vrecent')?.scrollIntoView({ block: 'nearest' }); return; }
     const li = e.target.closest('[data-doc]');
     if (li) {
-      const s = D.saves.find((x) => x.id === li.dataset.sid);
-      const d = ((s && s.dokumente) || D.settings.internDocs || []).find((x) => x.id === li.dataset.doc);
+      const d = findDoc(li.dataset.doc, li.dataset.sid);
       if (!d || !d.rel) return;
-      if (e.target.closest('[data-doc-open]')) { const r = await API.docOpen(d.rel); if (!r.ok) toast('Datei nicht gefunden – evtl. auf dem anderen PC erstellt'); }
-      if (e.target.closest('[data-doc-show]')) API.docShow(d.rel);
+      if (e.target.closest('[data-doc-open]')) openDoc(d, false);
+      if (e.target.closest('[data-doc-show]')) openDoc(d, true);
     }
   });
   document.addEventListener('input', (e) => {
@@ -537,5 +639,8 @@
     if (p === 'vertraege' && !st) renderList();
   };
   window.addEventListener('resize', () => { if (st) refresh(); });
+  // nach dem Sync (z. B. neue Unterlage von Robin) die Liste neu zeichnen
+  const origRerender = rerenderAll;
+  rerenderAll = function () { origRerender(); if (listShown()) renderList(); };
   if (!V.length) console.warn('Verträge: keine Vorlagen geladen');
 })();

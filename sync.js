@@ -1,10 +1,10 @@
 /* NextDoorWeb – Sync mit Supabase (gleich für PC-App und Handy-App)
-   Prinzip: Jeder Eintrag (Step, Einnahme, Save, Termin) ist eine eigene Zeile in der Tabelle "items".
+   Prinzip: Jeder Eintrag (Step, Einnahme, Save, Termin, internes Dokument) ist eine eigene Zeile in der Tabelle "items".
    Wir merken uns pro Eintrag, wie er beim letzten Abgleich aussah ("base"). Hat sich lokal etwas
    geändert, wird es hochgeladen; hat sich nur online etwas geändert, wird es übernommen. */
 'use strict';
 (function () {
-  const KINDS = { step: 'steps', income: 'income', save: 'saves', event: 'events' };
+  const KINDS = { step: 'steps', income: 'income', save: 'saves', event: 'events', doc: 'docs' };
   const BUCKET = 'demos';
 
   // Objekt immer gleich in Text umwandeln (Schlüssel sortiert), damit Vergleiche stimmen
@@ -133,12 +133,25 @@
         }
       }
       if (restored) console.warn('Sync: ' + restored + ' Eintrag/Einträge wiederhergestellt statt gelöscht');
-      for (let i = 0; i < ups.length; i += 500) {
-        const chunk = ups.slice(i, i + 500);
-        const { error } = await this.sb.from('items').upsert(chunk);
-        if (error) throw error;
-        for (const u of chunk) { if (u.deleted) { delete meta.base[u.id]; delete meta.deleted[u.id]; } else meta.base[u.id] = hash(u.data); }
-      }
+      // „doc“ (interne Dokumente) braucht einmal das SQL aus supabase/setup.sql – bis dahin den Rest trotzdem abgleichen
+      const docUps = ups.filter((u) => u.kind === 'doc');
+      const mainUps = ups.filter((u) => u.kind !== 'doc');
+      const push = async (list) => {
+        for (let i = 0; i < list.length; i += 500) {
+          const chunk = list.slice(i, i + 500);
+          const { error } = await this.sb.from('items').upsert(chunk);
+          if (error) return error;
+          for (const u of chunk) { if (u.deleted) { delete meta.base[u.id]; delete meta.deleted[u.id]; } else meta.base[u.id] = hash(u.data); }
+        }
+        return null;
+      };
+      const e1 = await push(mainUps);
+      if (e1) throw e1;
+      const e2 = await push(docUps);
+      if (e2) {
+        if (e2.code === '23514' || /kind_check|check constraint/i.test(e2.message || '')) this.docKindMissing = true;
+        else throw e2;
+      } else if (docUps.length) this.docKindMissing = false;
       // Lösch-Markierungen aufräumen (Eintrag wieder da, z. B. nach „Rückgängig“)
       for (const k of Object.keys(meta.deleted)) if (local.has(k) || !(k in meta.base)) delete meta.deleted[k];
       meta.initialized = true;
