@@ -244,6 +244,11 @@
     .tbl td{border:.6pt solid #a7afa7;padding:3pt 5pt;vertical-align:top;font-size:9.6pt}
     .tbl td p{margin:0}.tbl.nb td{border:0;padding:0 4pt 0 0}
     tr{break-inside:avoid;page-break-inside:avoid}
+    .keep{break-inside:avoid;page-break-inside:avoid}
+    table.sig{width:calc(100% + 20mm);margin:28pt -10mm 0;border-collapse:separate;border-spacing:10mm 0;table-layout:fixed;break-inside:avoid;page-break-inside:avoid}
+    table.sig td{border-top:.8pt solid #0F110F;padding-top:3pt;vertical-align:top}
+    body.fit1{font-size:10pt;line-height:1.36}body.fit1 h2{margin:10pt 0 3pt}body.fit1 p{margin-bottom:4pt}
+    body.fit2{font-size:9.6pt;line-height:1.3}body.fit2 h1{font-size:19pt}body.fit2 h2{margin:8pt 0 3pt;font-size:12pt}body.fit2 p{margin-bottom:3pt}body.fit2 li{margin-bottom:2pt}
     .pb{break-before:page;page-break-before:always}`;
   const PREVIEW_CSS = `
     html{background:#d9ddd9}body{padding:18px 0 40px}
@@ -254,7 +259,32 @@
     .ph.leer{background:#ffe48a;color:#5a4500}
     .ph.voll{background:#dff7e4;box-shadow:inset 0 -1px 0 #7fd08f}
     .ph:hover{outline:2px solid #39b54a}`;
-  const page = (title, body, extra = '') => `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PRINT_CSS}${extra}</style></head><body>${body}</body></html>`;
+  const page = (title, body, extra = '', cls = '') => `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PRINT_CSS}${extra}</style></head><body${cls ? ` class="${cls}"` : ''}>${body}</body></html>`;
+  // Seiten schätzen (A4-Inhaltsbreite 172 mm, -höhe 262 mm; jeder Seitenumbruch beginnt neu)
+  async function countPages(html) {
+    const MM = 96 / 25.4, H = (297 - 17 - 18) * MM * 0.97;
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;left:-10000px;top:0;width:172mm;height:20000px;border:0;visibility:hidden';
+    f.srcdoc = html.replace('</head>', '<style>html{overflow:hidden}</style></head>'); // ohne Scrollbalken messen
+    await new Promise((r) => { f.onload = r; document.body.appendChild(f); });
+    try {
+      const d = f.contentDocument;
+      try { await d.fonts.ready; } catch (e) { /* egal */ }
+      const cuts = [...d.querySelectorAll('.pb')].map((e) => e.getBoundingClientRect().top);
+      const b = [0, ...cuts, Math.ceil(d.body.getBoundingClientRect().bottom)]; // Inhaltshöhe, nicht Fensterhöhe
+      let n = 0;
+      for (let i = 0; i < b.length - 1; i++) n += Math.max(1, Math.ceil((b[i + 1] - b[i]) / H));
+      return n;
+    } finally { f.remove(); }
+  }
+  // Ragen nur ein paar Zeilen auf eine neue Seite, Schrift leicht verkleinern (höchstens 2 Stufen)
+  async function fitPage(title, body) {
+    try {
+      const base = await countPages(page(title, body));
+      if (base > 1) for (const cls of ['fit1', 'fit2']) if (await countPages(page(title, body, '', cls)) < base) return page(title, body, '', cls);
+    } catch (e) { /* dann eben ohne Einpassen */ }
+    return page(title, body);
+  }
 
   /* ---------- Seite ---------- */
   const root = () => $('#v-root');
@@ -396,11 +426,12 @@
       if (ok === null) return;
     }
     const titel = docTitle(t);
-    const html = page(titel, res.html);
+    // PC: der Hauptprozess zählt die echten PDF-Seiten und passt ein; Handy/Browser: Schätzung
+    const html = API.pdfSave ? page(titel, res.html) : await fitPage(titel, res.html);
     const rec = { id: uid(), vorlage: t.id, titel, datum: todayIso() };
     if (API.pdfSave) {
       $('#v-save').disabled = true;
-      const r = await API.pdfSave({ html, folder: ['Verträge', s ? s.name : 'Intern'], name: titel + (s ? ' – ' + s.name : '') });
+      const r = await API.pdfSave({ html, fit: true, folder: ['Verträge', s ? s.name : 'Intern'], name: titel + (s ? ' – ' + s.name : '') });
       $('#v-save').disabled = false;
       if (!r.ok) { toast('PDF ging nicht: ' + r.error); return; }
       rec.rel = r.data.rel;
