@@ -72,14 +72,17 @@
         const key = ym(due);
         if (s.aboLast && key <= s.aboLast) continue;
         const id = `abo-${s.id}-${key}`;
-        if (!D.income.some((x) => x.id === id)) {
-          D.income.push({ id, date: isoDay(due), amount: price, note: `Abo ${(PACKAGES[s.package] || ['Paket'])[0]}: ${s.name}`, auto: true });
+        // schon per Rechnung abgedeckt? (Rechnung mit Paket/Terminbuchung für diesen Monat)
+        const covered = D.income.some((x) => x.saveId === s.id && (x.abo || []).includes(key));
+        if (!covered && !D.income.some((x) => x.id === id) && !(D._sync && D._sync.deleted && D._sync.deleted['income:' + id])) {
+          // EÜR: erst „offen“ – zählt als Einnahme, wenn ihr es als bezahlt abhakt
+          D.income.push({ id, date: isoDay(due), amount: price, note: `Abo ${(PACKAGES[s.package] || ['Paket'])[0]}: ${s.name}`, auto: true, status: 'offen', saveId: s.id, kat: 'Betreuung (Abo)' });
           added++;
         }
         s.aboLast = key;
       }
     }
-    if (added) { persist(); renderHome(); toast(`${added} Abo-Zahlung(en) automatisch eingetragen`); }
+    if (added) { persist(); renderHome(); toast(`${added} Abo-Zahlung(en) als offen eingetragen – abhaken, sobald das Geld da ist`); }
   }
 
   /* =====================================================================
@@ -101,7 +104,7 @@
     return `<section class="ak-sec akkunde" data-sid="${s.id}">
       <h3>Kunden-Checkliste <span class="muted" id="ck-count">${checkDone(s)}/${CHECK.length}</span></h3>
       <ul class="checklist">${CHECK.map(([k, l]) => `<li><label><input type="checkbox" data-ck="${k}" ${s.checklist && s.checklist[k] ? 'checked' : ''}> ${l}</label></li>`).join('')}</ul>
-      <p class="muted abo-info">${price ? `💶 Abo: <b>${eur(price)}/Monat</b>${since ? ` seit ${new Date(since).toLocaleDateString('de-DE')}` : ''} – wird jeden Monat automatisch als Einnahme eingetragen.` : 'Wähle unten ein Paket, dann trägt die App die monatliche Zahlung automatisch ein.'}</p>
+      <p class="muted abo-info">${price ? `💶 Abo: <b>${eur(price)}/Monat</b>${since ? ` seit ${new Date(since).toLocaleDateString('de-DE')}` : ''} – wird jeden Monat als <b>offen</b> eingetragen und zählt als Einnahme, sobald ihr es auf Home als bezahlt abhakt.` : 'Wähle unten ein Paket, dann trägt die App die monatliche Zahlung automatisch als offen ein.'}</p>
     </section>`;
   };
   $('#akte').addEventListener('change', (e) => {

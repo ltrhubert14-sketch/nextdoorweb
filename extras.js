@@ -54,6 +54,7 @@
     })(t0);
   }
   window.confetti = confetti;
+  window.ask = ask;
 
   /* ---------- Neuer Kunde: Konfetti + erste Einnahme eintragen ---------- */
   window.onStatusChanged = async (s, from, to) => {
@@ -63,14 +64,14 @@
     const pk = PACKAGES[s.package];
     const v = await ask({
       title: `🎉 ${s.name} ist Kunde!`,
-      text: 'Soll ich die erste Zahlung gleich als Einnahme eintragen? Dann geht eure Skala nach oben.',
-      label: 'Betrag in €', value: pk && pk[1] ? String(pk[1]) : '', yes: 'Einnahme eintragen', inputmode: 'decimal'
+      text: 'Soll ich die erste Zahlung als offen eintragen? Sobald das Geld da ist, hakt ihr sie auf Home als bezahlt ab – dann geht eure Skala nach oben. (Tipp: Unter „Verträge“ gibt es die fertige Rechnung, die trägt sich selbst ein.)',
+      label: 'Betrag in €', value: pk && pk[1] ? String(pk[1]) : '', yes: 'Als offen eintragen', inputmode: 'decimal'
     });
     const amount = v && Math.abs(parseFloat(String(v).replace(/\s|€/g, '').replace(',', '.')));
     if (amount) {
-      D.income.push({ id: uid(), date: todayIso(), amount, note: `Kunde: ${s.name}` });
+      D.income.push({ id: uid(), date: todayIso(), amount, note: `Kunde: ${s.name}`, status: 'offen', saveId: s.id });
       persist(); renderHome();
-      toast(`${eur(amount, true)} eingetragen – Glückwunsch!`);
+      toast(`${eur(amount)} als offen eingetragen – Glückwunsch!`);
     }
   };
 
@@ -122,6 +123,7 @@
           <label>E-Mail<input data-f="email" value="${val(s.email)}" placeholder="info@…"></label>
           <label>Website<input data-f="website" value="${val(s.website)}" placeholder="falls vorhanden"></label>
         </div>
+        <label>Adresse<input data-f="address" value="${val(s.address)}" placeholder="Straße Nr., PLZ Ort (für Verträge)"></label>
         ${s.phone ? `<a class="link" href="tel:${esc(s.phone.replace(/[^\d+]/g, ''))}">📞 ${esc(s.phone)} anrufen</a>` : ''}
       </section>
 

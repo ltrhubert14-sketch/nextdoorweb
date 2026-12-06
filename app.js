@@ -93,20 +93,23 @@ document.addEventListener('click', (e) => {
 });
 
 /* ================= HOME ================= */
+// EÜR (Zuflussprinzip): Geld zählt erst, wenn es da ist. „offen“ = Rechnung/Abo noch nicht bezahlt.
+const isPaid = (e) => e.status !== 'offen';
+const bookDate = (e) => (isPaid(e) ? (e.paidDate || e.date) : e.date);
 function sortedIncome() {
-  return [...D.income].sort((a, b) => a.date.localeCompare(b.date));
+  return D.income.filter(isPaid).sort((a, b) => bookDate(a).localeCompare(bookDate(b)));
 }
 function balance() {
-  return Math.round(D.income.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+  return Math.round(D.income.filter(isPaid).reduce((s, e) => s + e.amount, 0) * 100) / 100;
 }
 // Pro Tag ein Punkt: vom Tag vor dem ersten Eintrag (Start bei 0 €) bis heute
 function dailySeries() {
   const inc = sortedIncome();
   if (!inc.length) return [];
   const byDay = {};
-  inc.forEach((e) => (byDay[e.date] = byDay[e.date] || []).push(e));
-  const start = parseDay(inc[0].date); start.setDate(start.getDate() - 1);
-  const lastEntry = parseDay(inc[inc.length - 1].date);
+  inc.forEach((e) => (byDay[bookDate(e)] = byDay[bookDate(e)] || []).push(e));
+  const start = parseDay(bookDate(inc[0])); start.setDate(start.getDate() - 1);
+  const lastEntry = parseDay(bookDate(inc[inc.length - 1]));
   const today = parseDay(todayIso());
   const end = lastEntry > today ? lastEntry : today;
   const out = [];
@@ -123,52 +126,79 @@ function dailySeries() {
 
 function renderStats() {
   const bal = balance();
-  const plus = D.income.filter((e) => e.amount > 0).reduce((s, e) => s + e.amount, 0);
-  const minus = D.income.filter((e) => e.amount < 0).reduce((s, e) => s + e.amount, 0);
+  const paid = D.income.filter(isPaid);
+  const plus = paid.filter((e) => e.amount > 0).reduce((s, e) => s + e.amount, 0);
+  const minus = paid.filter((e) => e.amount < 0).reduce((s, e) => s + e.amount, 0);
+  const offen = D.income.filter((e) => !isPaid(e) && e.amount > 0);
+  const offenSum = offen.reduce((s, e) => s + e.amount, 0);
   const open = D.steps.filter((s) => !s.done).length;
   $('#stats').innerHTML = `
-    <div class="stat"><div class="k">Kontostand</div><div class="v ${bal >= 0 ? 'up' : 'down'}">${eur(bal)}</div><div class="s">seit Start bei 0 €</div></div>
-    <div class="stat"><div class="k">Einnahmen</div><div class="v">${eur(plus)}</div><div class="s">${D.income.filter((e) => e.amount > 0).length} Kunden-Käufe</div></div>
-    <div class="stat"><div class="k">Ausgaben</div><div class="v">${eur(Math.abs(minus))}</div><div class="s">${D.income.filter((e) => e.amount < 0).length} Posten</div></div>
+    <div class="stat"><div class="k">Kontostand</div><div class="v ${bal >= 0 ? 'up' : 'down'}">${eur(bal)}</div><div class="s">seit Start bei 0 € · nur bezahlt</div></div>
+    <div class="stat"><div class="k">Einnahmen</div><div class="v">${eur(plus)}</div><div class="s">${paid.filter((e) => e.amount > 0).length} bezahlt${offen.length ? ` · <b style="color:var(--yellow)">${eur(offenSum)} offen</b>` : ''}</div></div>
+    <div class="stat"><div class="k">Ausgaben</div><div class="v">${eur(Math.abs(minus))}</div><div class="s">${paid.filter((e) => e.amount < 0).length} Posten</div></div>
     <div class="stat"><div class="k">Pipeline</div><div class="v">${D.saves.length}</div><div class="s">Saves · ${open} offene Steps</div></div>`;
 }
 
 function renderLedger() {
-  const list = sortedIncome().reverse();
+  // offene Posten oben, danach nach Zahlungsdatum (neueste zuerst)
+  const list = [...D.income].sort((a, b) => (isPaid(a) - isPaid(b)) || bookDate(b).localeCompare(bookDate(a)));
   $('#ledger').innerHTML = list.length
     ? list.map((e) => `
-      <div class="li ${editingIncome === e.id ? 'editing' : ''}" data-edit-income="${e.id}" title="Klicken zum Bearbeiten">
-        <span class="d">${fmtShort(e.date)}</span>
+      <div class="li ${editingIncome === e.id ? 'editing' : ''} ${isPaid(e) ? '' : 'offen'}" data-edit-income="${e.id}" title="${isPaid(e) ? (e.paidDate && e.paidDate !== e.date ? `bezahlt am ${fmtShort(e.paidDate)} · ` : '') + 'Klicken zum Bearbeiten' : `offen seit ${fmtShort(e.date)} – zählt erst als Einnahme, wenn bezahlt`}">
+        <span class="d">${fmtShort(bookDate(e))}</span>
+        ${isPaid(e) ? '' : '<span class="st offen">offen</span>'}
         <span class="n" title="${esc(e.note)}">${esc(e.note || '—')}</span>
+        ${e.kat ? `<span class="kat" title="${esc(e.kat)}">${esc(e.kat)}</span>` : ''}
+        ${e.beleg || e.belegCloud ? `<button class="bel" data-beleg="${e.id}" title="Beleg öffnen">📎</button>` : ''}
         <span class="a ${e.amount >= 0 ? 'up' : 'down'}">${eur(e.amount, true)}</span>
+        ${isPaid(e) ? '' : `<button class="paid" data-paid="${e.id}" title="Geld ist da – als bezahlt eintragen">✓ bezahlt</button>`}
         <button class="x" data-del-income="${e.id}" title="Löschen">×</button>
       </div>`).join('')
     : '<p class="empty">Noch keine Einträge.</p>';
 }
+const KAT_AUS = ['Hosting & Domains', 'Software & Abos', 'Werbung & Druck', 'Büromaterial & Porto', 'Telefon & Internet', 'Geräte bis 800 € netto (GWG)', 'Geräte über 800 € netto (Abschreibung)', 'Fahrtkosten', 'Fortbildung & Fachliteratur', 'Bank & Gebühren', 'Sonstiges'];
+const KAT_EIN = ['Website-Erstellung', 'Betreuung (Abo)', 'Terminbuchung', 'Mehrarbeit', 'Sonstiges'];
+// Formular passend zu Einnahme/Ausgabe: Kategorie, Beleg (Ausgabe), „noch offen“ (Einnahme)
+function syncIncomeForm(kat) {
+  const f = $('#f-income'); if (!f.kat) return;
+  const list = incomeType === 'minus' ? KAT_AUS : KAT_EIN;
+  const cur = kat !== undefined ? kat : f.kat.value;
+  f.kat.innerHTML = `<option value="">${incomeType === 'minus' ? '— Kategorie wählen —' : '— keine —'}</option>` + list.map((k) => `<option ${k === cur ? 'selected' : ''}>${esc(k)}</option>`).join('');
+  $('#income-beleg').hidden = incomeType !== 'minus';
+  $('#income-open-row').hidden = incomeType !== 'plus';
+  $('#beleg-name').textContent = f.dataset.beleg ? '📎 ' + f.dataset.beleg.split('/').pop() : 'Foto oder PDF der Rechnung/Quittung';
+}
 
 let editingIncome = null;
-function setIncomeType(t) {
+function setIncomeType(t, kat) {
   incomeType = t;
   $$('#seg-type button').forEach((x) => x.classList.toggle('on', x.dataset.v === t));
+  syncIncomeForm(kat);
 }
 function stopEditIncome() {
   editingIncome = null;
   const f = $('#f-income');
   f.amount.value = ''; f.note.value = ''; f.date.value = todayIso();
+  if (f.offen) f.offen.checked = false;
+  delete f.dataset.beleg; delete f.dataset.belegCloud;
+  syncIncomeForm('');
   f.querySelector('[type=submit]').textContent = 'Eintragen';
   $('#income-cancel').hidden = true;
   renderLedger();
 }
 $('#ledger').addEventListener('click', (e) => {
-  const editId = !e.target.closest('[data-del-income]') && e.target.closest('[data-edit-income]')?.dataset.editIncome;
+  const editId = !e.target.closest('[data-del-income],[data-paid],[data-beleg]') && e.target.closest('[data-edit-income]')?.dataset.editIncome;
   if (editId) {
     const it = D.income.find((x) => x.id === editId);
     const f = $('#f-income');
     editingIncome = it.id;
-    setIncomeType(it.amount >= 0 ? 'plus' : 'minus');
+    if (it.beleg) f.dataset.beleg = it.beleg; else delete f.dataset.beleg;
+    if (it.belegCloud) f.dataset.belegCloud = it.belegCloud; else delete f.dataset.belegCloud;
+    if (f.offen) f.offen.checked = !isPaid(it);
+    setIncomeType(it.amount >= 0 ? 'plus' : 'minus', it.kat || '');
     f.amount.value = String(Math.abs(it.amount)).replace('.', ',');
     f.note.value = it.note || '';
-    f.date.value = it.date;
+    f.date.value = bookDate(it);
     f.querySelector('[type=submit]').textContent = 'Änderung speichern';
     $('#income-cancel').hidden = false;
     renderLedger();
@@ -190,6 +220,7 @@ $('#seg-type').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   incomeType = b.dataset.v;
   $$('#seg-type button').forEach((x) => x.classList.toggle('on', x === b));
+  syncIncomeForm('');
 });
 $('#f-income').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -198,18 +229,29 @@ $('#f-income').addEventListener('submit', (e) => {
   const val = Math.abs(parseFloat(raw));
   if (!isFinite(val) || val === 0) { toast('Bitte einen gültigen Betrag eingeben'); f.amount.focus(); return; }
   const amount = incomeType === 'plus' ? val : -val;
+  const date = f.date.value || todayIso();
+  const offen = incomeType === 'plus' && f.offen && f.offen.checked;
+  const extra = { kat: (f.kat && f.kat.value) || undefined, beleg: incomeType === 'minus' ? (f.dataset.beleg || undefined) : undefined, belegCloud: incomeType === 'minus' ? (f.dataset.belegCloud || undefined) : undefined };
+  if (incomeType === 'minus' && !extra.kat) { toast('Bitte eine Kategorie wählen (für die EÜR)'); f.kat.focus(); return; }
   if (editingIncome) {
     const it = D.income.find((x) => x.id === editingIncome);
-    if (it) Object.assign(it, { date: f.date.value || it.date, amount, note: f.note.value.trim() });
+    if (it) {
+      Object.assign(it, { amount, note: f.note.value.trim() }, extra);
+      if (offen) { it.status = 'offen'; it.date = date; delete it.paidDate; }
+      else if (!isPaid(it)) { it.status = 'bezahlt'; it.paidDate = date; }
+      else if (it.paidDate) it.paidDate = date; else it.date = date;
+    }
     persist(); stopEditIncome(); renderHome();
     toast('Eintrag geändert');
     return;
   }
-  D.income.push({ id: uid(), date: f.date.value || todayIso(), amount, note: f.note.value.trim() });
+  D.income.push({ id: uid(), date, amount, note: f.note.value.trim(), status: offen ? 'offen' : 'bezahlt', paidDate: offen ? undefined : date, ...extra });
   persist();
   f.amount.value = ''; f.note.value = '';
+  if (f.offen) f.offen.checked = false;
+  delete f.dataset.beleg; delete f.dataset.belegCloud; syncIncomeForm('');
   renderHome();
-  toast(amount > 0 ? `${eur(amount, true)} eingetragen – es geht nach oben!` : `${eur(amount)} als Ausgabe eingetragen`);
+  toast(offen ? `${eur(amount)} als offen eingetragen – zählt, sobald bezahlt` : amount > 0 ? `${eur(amount, true)} eingetragen – es geht nach oben!` : `${eur(amount)} als Ausgabe eingetragen`);
 });
 
 /* --- Einkommens-Skala: eine Linie, pro Tag ein Stück --- */
@@ -535,8 +577,10 @@ async function fillFromMaps(s) {
     const r = await wv.executeJavaScript(`({
       cat: (document.querySelector('button[jsaction*="category"]') || {}).textContent || '',
       web: (document.querySelector('a[data-item-id="authority"]') || {}).href || '',
-      tel: ((document.querySelector('[data-item-id^="phone:tel:"]') || {}).dataset || {}).itemId || ''
+      tel: ((document.querySelector('[data-item-id^="phone:tel:"]') || {}).dataset || {}).itemId || '',
+      addr: (document.querySelector('button[data-item-id="address"]') || {}).textContent || ''
     })`);
+    if (r.addr && !s.address) s.address = r.addr.replace(/[-]/g, '').trim();
     if (r.cat && !s.mapsCategory) s.mapsCategory = r.cat.trim();
     if (r.web && !s.website) s.website = r.web;
     if (r.tel && !s.phone) s.phone = r.tel.replace('phone:tel:', '');
@@ -1451,6 +1495,30 @@ $('#login-box').addEventListener('click', async (e) => {
     if (changed) { persist(); rerenderAll(); toast('Neue Demo von Claude übernommen'); scheduleSync(); }
   }
   API.onDataChanged?.(() => mergeFromFile());
+  // Claude (MCP) fragt über die App-Brücke: Läden lesen, Demo-Ordner, Demo als fertig melden
+  API.onMcp?.(async ({ id, tool, args }) => {
+    try {
+      let result;
+      if (tool === 'app_info') result = { demosFolder: D.settings.demosFolder };
+      else if (tool === 'list_saves') result = D.saves.map((s) => ({ id: s.id, name: s.name, url: s.url, status: s.status }));
+      else if (tool === 'demo_done') {
+        const s = D.saves.find((x) => x.id === args.save_id);
+        if (!s) throw new Error('Kein Save mit id ' + args.save_id + ' gefunden (siehe list_saves).');
+        // nur hochstufen, nie zurück (z. B. nicht von „Kunde“ auf „Demo fertig“)
+        if (!s.status || s.status === 'neu' || s.status === 'angefragt') {
+          s.history = [...(s.history || []), { t: new Date().toISOString(), from: s.status, to: 'fertig' }];
+          s.status = 'fertig';
+        }
+        if (args.demoFile) s.demoFile = args.demoFile;
+        if (args.demoId) s.demoId = args.demoId;
+        s.demoDone = new Date().toISOString();
+        persist(); rerenderAll(); scheduleSync();
+        toast(`Neue Demo von Claude: ${s.name}`);
+        result = { save: s.name, status: s.status };
+      } else throw new Error('Unbekannte Anfrage: ' + tool);
+      API.mcpReply(id, { ok: true, result });
+    } catch (e) { API.mcpReply(id, { ok: false, error: e.message || String(e) }); }
+  });
   API.onDemosChanged?.(() => { renderDemos(); scheduleSync(4000); });
 
   // Sync: beim Start, alle 60 Sekunden, beim Zurückkommen in die App und wenn wieder online
