@@ -619,6 +619,15 @@ select:focus{border-color:var(--neon)}
 .ktodos label{display:flex;gap:8px;align-items:center;cursor:pointer;min-height:36px}
 .ktodos input{width:18px;height:18px;accent-color:var(--neon)}
 .ktodos li.done span{text-decoration:line-through;color:var(--soft)}
+.kbody .kcheck{grid-column:1/-1}
+.kchecks{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 18px}
+.kchecks li{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:6px 0;border-bottom:1px solid var(--line)}
+.kchecks label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.kchecks input{width:18px;height:18px;margin-top:2px;flex:none;accent-color:var(--neon)}
+.kchecks .kh{display:block;font-size:12px;line-height:1.35;margin-top:2px}
+.kchecks li.done b{color:var(--soft);text-decoration:line-through}
+.kchecks .kdue{color:var(--yellow);font-size:12px}
+.kchecks .link{white-space:nowrap;font-size:12px;margin-left:26px}
 .ktodoadd{display:grid;grid-template-columns:1fr auto;gap:8px}
 .kdate{display:flex;align-items:center;gap:8px}
 .kdate input{width:auto}

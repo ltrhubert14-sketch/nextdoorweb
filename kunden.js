@@ -2,7 +2,8 @@
    alle Läden mit Status „Kunde ✔“ untereinander · Betreuungsminuten pro Monat (Einträge) ·
    Balken bis zum Paket-Limit + Mehrarbeit · To-do-Liste · Infos-Feld
    Daten hängen am Laden (D.saves[i]) und werden dadurch automatisch mit synchronisiert:
-   s.betreuung = [{id, date, min, what}], s.todos = [{id, text, done}], s.kundenInfo = '' */
+   s.betreuung = [{id, date, min, what}], s.todos = [{id, text, done}], s.kundenInfo = ''
+   s.startcheck = { online: 'JJJJ-MM-TT', <punkt>: 'JJJJ-MM-TT' | 'na' }  Start-Checkliste vor/nach dem Online-Gang */
 'use strict';
 (() => {
   // Betreuungszeit laut Betreuungsvertrag § 3 Nr. 3 / Anlage 1
@@ -19,6 +20,40 @@
   const minutes = (s, m) => entries(s, m).reduce((a, e) => a + (e.min || 0), 0);
   const openTodos = (s) => (s.todos || []).filter((t) => !t.done).length;
   const fmtMin = (n) => n >= 60 ? `${Math.floor(n / 60)} Std ${n % 60 ? (n % 60) + ' Min' : ''}`.trim() : `${n} Min`;
+  // Start-Checkliste: vor dem Online-Gang abarbeiten, Punkt 7 erst 2–4 Wochen danach
+  const CHECK = [
+    ['noindex', 'Kein „noindex“', 'Seiten, die gefunden werden sollen, dürfen nicht auf noindex stehen (Impressum/Datenschutz dürfen).'],
+    ['sitemap', 'sitemap.xml + robots.txt', 'Sitemap mit allen Seiten, robots.txt mit „Sitemap: https://…/sitemap.xml“.'],
+    ['console', 'Google Search Console + Bing', 'Seite bestätigen, Sitemap einreichen, bei Bing „Aus Google importieren“.'],
+    ['redirect', 'Weiterleitungen von der alten Website', '301-Weiterleitung von jeder alten Adresse auf die passende neue Seite – sonst sind die Google-Treffer weg.', true],
+    ['cta', 'Klarer Knopf oben', 'Gleich oben z. B. „Termin buchen“ oder „Jetzt anrufen“ – nicht nur ein großes Bild.'],
+    ['trust', 'Aufbau + Vertrauen', 'Aufbau führt zur Anfrage (AIDA/PAS); Bewertungen, echte Fotos, Ansprechpartner.'],
+    ['index', 'Bei Google gefunden?', 'In der Search Console unter „Indexierung“ prüfen, ob die Seiten drin sind.', false, 14]
+  ];
+  const sc = (s) => s.startcheck || {};
+  const checkDone = (s) => CHECK.filter(([k]) => sc(s)[k]).length;
+  const addDays = (iso, n) => { const d = parseDay(iso); d.setDate(d.getDate() + n); return isoDay(d); };
+  function checkTag(s) {
+    const n = checkDone(s);
+    if (n === CHECK.length) return '<span class="tg ok">✔ Start-Check</span>';
+    const due = sc(s).online && !sc(s).index && todayIso() >= addDays(sc(s).online, 14);
+    return `<span class="tg ${due || !sc(s).online ? 'warn' : ''}">Start-Check ${n}/${CHECK.length}${due ? ' · Google prüfen!' : ''}</span>`;
+  }
+  function checkSection(s) {
+    const c = sc(s);
+    return `<section class="kcheck">
+      <h3>Start-Check <span class="muted">${checkDone(s)}/${CHECK.length} · vor dem Online-Gang</span></h3>
+      <label class="kdate muted">Online seit: <input type="date" data-k="sc-online" value="${esc(c.online || '')}"></label>
+      <ul class="kchecks">${CHECK.map(([k, l, hint, na, after]) => {
+        const v = c[k];
+        const wait = after && !v ? (c.online ? (todayIso() >= addDays(c.online, after) ? ' <b class="kdue">jetzt fällig</b>' : ` <small class="muted">ab ${fmtShort(addDays(c.online, after))}</small>`) : ' <small class="muted">nach dem Online-Gang</small>') : '';
+        return `<li data-sc="${k}" class="${v ? 'done' : ''}">
+          <label><input type="checkbox" data-k="sc" ${v ? 'checked' : ''}> <span><b>${l}</b>${wait}${v === 'na' ? ' <small class="muted">· nicht nötig</small>' : v ? ` <small class="muted">· ${fmtShort(v)}</small>` : ''}<small class="muted kh">${hint}</small></span></label>
+          ${na && !v ? '<button class="link" data-k="sc-na">keine alte Website</button>' : ''}
+        </li>`;
+      }).join('')}</ul>
+    </section>`;
+  }
   const findS = (el) => D.saves.find((x) => x.id === el.closest('[data-kid]')?.dataset.kid);
 
   function bar(s) {
@@ -48,6 +83,7 @@
           ${pk ? `<span class="tg">${pk[0]}${pk[1] ? ' · ' + pk[1] + ' €' : ''}</span>` : ''}
           ${ot ? `<span class="tg warn">☐ ${ot} To-do${ot > 1 ? 's' : ''}</span>` : ''}
           ${s.kundenInfo ? '<span class="tg">ℹ Infos</span>' : ''}
+          ${checkTag(s)}
         </button>
         ${bar(s)}
         <form class="kadd" data-k="add">
@@ -57,6 +93,7 @@
         </form>
       </div>
       ${isOpen ? `<div class="kbody">
+        ${checkSection(s)}
         <section>
           <h3>Zeit im ${monthLabel(month)}</h3>
           ${ents.length ? `<ul class="klog">${ents.map((e) => `<li data-eid="${e.id}">
@@ -112,6 +149,7 @@
     const k = b.dataset.k;
     if (k === 'toggle') { open.has(s.id) ? open.delete(s.id) : open.add(s.id); return renderKunden(); }
     if (k === 'akte') { go('saves'); openAkte(s.id); return; }
+    if (k === 'sc-na') { s.startcheck = { ...sc(s), [b.closest('[data-sc]').dataset.sc]: 'na' }; persist(); return renderSaves(); }
     if (k === 'del-entry') {
       const id = b.closest('[data-eid]').dataset.eid;
       const idx = (s.betreuung || []).findIndex((x) => x.id === id); if (idx < 0) return;
@@ -156,6 +194,12 @@
       const t = (s.todos || []).find((x) => x.id === el.closest('[data-tid]').dataset.tid); if (!t) return;
       t.done = el.checked; persist(); renderSaves();
     }
+    if (el.dataset.k === 'sc') {
+      const key = el.closest('[data-sc]').dataset.sc, c = { ...sc(s) };
+      if (el.checked) c[key] = todayIso(); else delete c[key];
+      s.startcheck = c; persist(); renderSaves();
+    }
+    if (el.dataset.k === 'sc-online') { const c = { ...sc(s) }; if (el.value) c.online = el.value; else delete c.online; s.startcheck = c; persist(); renderSaves(); }
     if (el.dataset.k === 'date') { kdate[s.id] = el.value || todayIso(); if (el.value) month = el.value.slice(0, 7); renderKunden(); }
   });
 
