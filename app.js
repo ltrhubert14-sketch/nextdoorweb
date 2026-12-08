@@ -588,6 +588,14 @@ async function fillFromMaps(s) {
   } catch {}
 }
 
+function fillMissing(s, m) {
+  if (m.adresse && !s.address) s.address = m.adresse;
+  if (m.kategorie && !s.mapsCategory) s.mapsCategory = m.kategorie.trim();
+  if (m.website && !s.website) s.website = m.website;
+  if (m.telefon && !s.phone) s.phone = m.telefon;
+  persist();
+}
+
 function savePlace(p, announce) {
   const key = (u) => (/\/maps\/place\/([^/@?]+)/.exec(u) || [])[1] || u;
   let s = D.saves.find((x) => key(x.url) === key(p.url));
@@ -601,30 +609,138 @@ function savePlace(p, announce) {
   return s;
 }
 
-function buildPrompt(s) {
+// Alles aus dem Google-Maps-Profil lesen (Text, Bewertungen, Fotos). Öffnet dafür kurz den Laden in der Karte.
+const MAPS_READ = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const q = (sel) => document.querySelector(sel);
+  const main = q('div[role="main"]') || document.body;
+  const o = {
+    kategorie: (q('button[jsaction*="category"]') || {}).textContent || '',
+    website: (q('a[data-item-id="authority"]') || {}).href || '',
+    telefon: (((q('[data-item-id^="phone:tel:"]') || {}).dataset || {}).itemId || '').replace('phone:tel:', ''),
+    adresse: ((q('button[data-item-id="address"]') || {}).textContent || '').replace(/[-]/g, '').trim(),
+    bewertung: ((q('div.F7nice span[aria-hidden="true"]') || {}).textContent || '').trim(),
+    anzahl: (((q('div.F7nice span[aria-label]') || {}).getAttribute || (() => ''))
+      .call(q('div.F7nice span[aria-label]'), 'aria-label') || '').replace(/\\D/g, ''),
+    oeffnungszeiten: (((q('[aria-label*="Öffnungszeiten"][aria-label*="Uhr"]') || q('table.eK4R0e')) || {}).getAttribute
+      ? (q('[aria-label*="Öffnungszeiten"][aria-label*="Uhr"]') || {getAttribute: () => ''}).getAttribute('aria-label') : '') ||
+      [...document.querySelectorAll('table.eK4R0e tr')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').trim()).join('; '),
+    text: (main.innerText || '').replace(/[-]/g, '').replace(/\\n{2,}/g, '\\n').slice(0, 6000),
+    fotos: [], rezensionen: []
+  };
+  const addFotos = () => {
+    for (const el of document.querySelectorAll('img, [style*="googleusercontent"]')) {
+      const u = el.src || ((el.getAttribute('style') || '').match(/url\\(["']?(https:[^"')]+)/) || [])[1] || '';
+      if (/googleusercontent\\.com\\/(p\\/|gps-cs|geougc)/.test(u) && !/\\/a-?\\//.test(u)) o.fotos.push(u);
+    }
+  };
+  addFotos();
+  // Rezensionen-Tab öffnen, ein paar Mal scrollen, Texte einsammeln, zurück zur Übersicht
+  const tab = [...document.querySelectorAll('button[role="tab"]')].find((b) => /Rezension|Bewertung/i.test(b.getAttribute('aria-label') || b.textContent));
+  if (tab) {
+    tab.click(); await sleep(1800);
+    for (let i = 0; i < 4; i++) {
+      const box = [...document.querySelectorAll('div[tabindex="-1"]')].find((d) => d.scrollHeight > d.clientHeight + 50 && d.querySelector('.jftiEf'));
+      for (const m of document.querySelectorAll('button.w8nwRe')) m.click(); // „Mehr“ aufklappen
+      if (box) { box.scrollTop = box.scrollHeight; await sleep(1200); }
+    }
+    for (const r of document.querySelectorAll('.jftiEf')) {
+      const t = (r.querySelector('.wiI7pd') || {}).textContent || '';
+      if (t.trim().length < 25) continue;
+      o.rezensionen.push({ autor: ((r.querySelector('.d4r55') || {}).textContent || '').trim(),
+        sterne: ((r.querySelector('[role="img"][aria-label*="Stern"]') || {getAttribute: () => ''}).getAttribute('aria-label') || '').replace(/\\D.*$/, ''),
+        text: t.trim().replace(/\\s+/g, ' ').slice(0, 600) });
+    }
+    addFotos();
+    const back = [...document.querySelectorAll('button[role="tab"]')].find((b) => /Übersicht/i.test(b.getAttribute('aria-label') || b.textContent));
+    if (back) back.click();
+  }
+  o.fotos = [...new Set(o.fotos.map((u) => u.replace(/=[^=\\/]*$/, '')))].slice(0, 20);
+  o.rezensionen = o.rezensionen.filter((r) => !r.sterne || +r.sterne >= 4).slice(0, 12);
+  return o;
+})()`;
+async function readMaps(s) {
+  if (!API.isDesktop) return null;
+  ensureMap();
+  if (!wv || wv === 'none') return null;
+  if (placeKey(wv.getURL ? wv.getURL() : '') !== placeKey(s.url)) {
+    await new Promise((res) => { const done = () => { wv.removeEventListener('did-stop-loading', done); res(); }; wv.addEventListener('did-stop-loading', done); wv.loadURL(s.url); setTimeout(done, 15000); });
+    await new Promise((r) => setTimeout(r, 3500));
+  }
+  try { return await wv.executeJavaScript(MAPS_READ); } catch (e) { console.warn('Maps lesen:', e); return null; }
+}
+
+// Namen der vorhandenen Demos, damit Claude sie NICHT als Vorlage nimmt
+async function otherDemoNames() {
+  try { const r = await API.listDemos(D.settings.demosFolder); return ((r && r.demos) || []).map((d) => d.name).filter(Boolean).slice(0, 30); } catch { return []; }
+}
+
+const PROMPT_HEAD = (s) => 'Auftrag aus der NextDoorWeb-App.\n\n' +
+  'Schritt 1 (zuerst, bevor du mit der Demo anfängst): Lade per ToolSearch die Tools ' +
+  'mcp__ccd_sidebar__list_groups, mcp__ccd_sidebar__create_group, mcp__ccd_sidebar__move_sessions und mcp__ccd_session_mgmt__set_session_title. ' +
+  'Suche mit list_groups die Seitenleisten-Gruppe „HIGH TICKETTTT“ (gibt es sie nicht, lege sie mit create_group an) ' +
+  'und verschiebe diesen Chat mit move_sessions (session_ids: ["self"], group_id: die id der Gruppe) dorthin. ' +
+  'Benenne den Chat mit set_session_title (session_id: "self") in „Demo: ' + s.name.slice(0, 40) + '“ um.\n\n';
+
+function buildPrompt(s, r, andere) {
+  // Mit Recherche stehen die langen Regeln in auftrag.md im Demo-Ordner (der Start-Link darf nicht zu lang werden)
+  if (r && r.auftrag) return PROMPT_HEAD(s) + 'Schritt 2: Demo-Website für „' + s.name + '“ bauen. Lies dazu zuerst die Datei „' + r.auftrag + '“ komplett und arbeite sie Schritt für Schritt ab. Die Regeln darin gelten immer.';
+  return PROMPT_HEAD(s) + buildRules(s, r, andere || []);
+}
+
+function buildRules(s, r, andere) {
   const task = (D.settings.promptTemplate || '')
-    .replaceAll('{name}', s.name).replaceAll('{link}', s.url).replaceAll('{folder}', D.settings.demosFolder);
+    .replaceAll('{name}', s.name).replaceAll('{link}', s.url).replaceAll('{folder}', D.settings.demosFolder)
+    .replace(/Speichere sie als einzelne HTML-Datei[^.]*\./, '').trim();
+  const ziel = r && r.dir ? r.dir : D.settings.demosFolder;
   return (
-    'Auftrag aus der NextDoorWeb-App.\n\n' +
-    'Schritt 1 (zuerst, bevor du mit der Demo anfängst): Lade per ToolSearch die Tools ' +
-    'mcp__ccd_sidebar__list_groups, mcp__ccd_sidebar__create_group, mcp__ccd_sidebar__move_sessions und mcp__ccd_session_mgmt__set_session_title. ' +
-    'Suche mit list_groups die Seitenleisten-Gruppe „HIGH TICKETTTT“ (gibt es sie nicht, lege sie mit create_group an) ' +
-    'und verschiebe diesen Chat mit move_sessions (session_ids: ["self"], group_id: die id der Gruppe) dorthin. ' +
-    'Benenne den Chat mit set_session_title (session_id: "self") in „Demo: ' + s.name.slice(0, 40) + '“ um.\n\n' +
-    'Schritt 2: ' + task + '\n\n' +
-    'Schritt 3: Wenn die Demo fertig ist, melde sie mit dem Tool add_demo vom MCP-Server „nextdoorweb“ an ' +
-    '(file_path: Pfad zur fertigen HTML-Datei' + (s.id ? ', save_id: "' + s.id + '"' : '') + ').'
+    'Schritt 2 – Skills laden: Rufe mit dem Skill-Tool nacheinander „frontend-design“ und „ui-ux-pro-max“ auf ' +
+    '(bei ui-ux-pro-max mit der Branche suchen: passende Stile, Farbpaletten, Schriftpaare, GSAP-Presets). Folge deren Anleitungen.\n\n' +
+    'Schritt 3 – Recherche lesen: ' + (r && r.file
+      ? 'Die App hat schon alles gesammelt: Lies „' + r.file + '“ komplett (Google-Maps-Profil, echte Bewertungen, alte Website mit Inhaber, Team, Leistungen, Preisen, Farben) ' +
+        'und schau dir die Fotos im Ordner „' + ziel + '\\bilder“ an. Fehlt etwas Wichtiges, öffne zusätzlich den Maps-Link und die alte Website selbst.'
+      : 'Öffne den Google-Maps-Link und, falls vorhanden, die bestehende Website des Ladens und sammle alle Fakten (Inhaber, Team, Leistungen, Preise, Öffnungszeiten, echte Bewertungen, Fotos).') + '\n\n' +
+    'Schritt 4 – Demo bauen: ' + task + '\n' +
+    'Speichere die Demo als index.html im Ordner „' + ziel + '“ (Bilder in den Unterordner „bilder“, alles relativ verlinkt, damit es auch auf dem iPad läuft). ' +
+    'Diese Regeln gelten immer:\n' +
+    '- Eigener Aufbau, eigener Look, eigene Ideen passend zur Branche. Nie das Standard-Schema (Logo links, Menü, Knopf rechts, großer Text links im Hero). ' +
+      (andere.length ? 'Diese Demos gibt es schon, nimm sie NICHT als Vorlage und kopiere weder Aufbau noch Farben noch Schriften: ' + andere.join(', ') + '. ' : '') + '\n' +
+    '- Nur echte Fotos: zuerst die Fotos des Ladens (Ordner bilder: Google Maps, alte Website). Fehlt etwas, echte Fotos aus freien Bilddatenbanken (Unsplash, Pexels) passend zum Laden ' +
+      '(z. B. Bau: echte Häuser, Dächer, Baustellen; Team: echte Menschen, die zum Namen und zur Branche passen). Keine Cartoons, keine Illustrationen, keine Icons statt Fotos, nichts, was nach KI aussieht. ' +
+      'Heruntergeladene Bilder in „bilder“ speichern, nicht verlinken.\n' +
+    '- Fakten aus der Recherche übernehmen, nichts erfinden (Name, Adresse, Telefon, Öffnungszeiten, Preise, Leistungen). Echte Bewertungen wörtlich zitieren; nur wenn es keine gibt, Beispiele, die als „Beispiel“ markiert sind.\n' +
+    '- Verkaufsstark: klarer Aufruf zum Handeln (Anrufen, WhatsApp, Termin), Vertrauen (Bewertungen, Jahre, Team), schnell erfassbar. Muss auf Handy und iPad perfekt aussehen.\n' +
+    '- Im Head <meta name="robots" content="noindex">. Unten im Footer klein: „Konzept-Entwurf von NextDoorWeb“, und falls Beispielbilder/-texte drin sind, dass es Beispiele sind.\n' +
+    '- Zum Schluss mit dem Skill „web-design-guidelines“ die Seite prüfen und gefundene Fehler beheben. Danach die Seite im Browser auf Handy- und Desktop-Breite ansehen.\n\n' +
+    'Schritt 5: Wenn die Demo fertig ist, melde sie mit dem Tool add_demo vom MCP-Server „nextdoorweb“ an ' +
+    '(file_path: Pfad zur fertigen index.html' + (s.id ? ', save_id: "' + s.id + '"' : '') + ').'
   );
 }
 let demoBusy = false;
 async function requestDemo(s) {
-  const prompt = buildPrompt(s);
+  if (demoBusy) { toast('Claude wird gerade schon gestartet …'); return; }
+  let research = null;
+  if (API.prepareDemo) {
+    demoBusy = true;
+    toast(`Sammle Infos zu „${s.name}“: Google Maps, alte Website, Fotos … (dauert ca. 30 Sek.)`);
+    const maps = await readMaps(s);
+    if (maps) fillMissing(s, maps);
+    const andere = await otherDemoNames();
+    const slug = s.name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'demo';
+    const dir = D.settings.demosFolder + '\\' + slug;
+    const auftrag = '# Auftrag: Demo-Website für ' + s.name + '\n\nGoogle-Maps-Link: ' + s.url + '\n\n' +
+      buildRules(s, { dir, file: dir + '\\recherche.md' }, andere.filter((n) => n !== slug)).replace(/\n/g, '\n\n');
+    const res = await API.prepareDemo({ name: s.name, mapsUrl: s.url, folder: D.settings.demosFolder, maps: maps || { website: s.website }, auftrag });
+    demoBusy = false;
+    if (res && res.ok) { research = res.data; toast(`Recherche fertig: ${research.fotos} Fotos${research.website ? ', alte Website ausgelesen' : ''}`); }
+    else console.warn('Recherche:', res && res.error);
+  }
+  const prompt = buildPrompt(s, research, research ? [] : await otherDemoNames());
   if (!API.startClaude) {
     await API.copy(prompt);
     toast('Prompt kopiert – in Claude einfügen');
     return;
   }
-  if (demoBusy) { toast('Claude wird gerade schon gestartet …'); return; }
   demoBusy = true;
   toast(`Claude wird für „${s.name}“ gestartet … bitte kurz nichts anklicken`);
   const res = await API.startClaude(prompt, D.settings.claudeFolder || D.settings.demosFolder);
