@@ -276,6 +276,7 @@
         <div class="po-cards">
           <div class="po-card"><b>Basis</b><div class="po-price">20 €<small>/Monat</small></div></div>
           <div class="po-card hi"><span class="po-rec">Empfohlen</span><b>Standard</b><div class="po-price">30 €<small>/Monat</small></div></div>
+          <div class="po-card"><b>Premium</b><div class="po-price">50 €<small>/Monat</small></div><small class="muted">2 Std. statt 60 €</small></div>
         </div>
         <ul class="po-list"><li>✔ Domain immer dabei</li><li>✔ Änderungen in 1–3 Werktagen</li><li>✔ Kein Risiko – erst zahlen, wenn's passt</li></ul>
         <form id="f-lead" class="form po-form">
@@ -286,7 +287,7 @@
           </div>
           <label>E-Mail<input name="email" value="${val(s && s.email)}" inputmode="email" autocomplete="off"></label>
           <div class="seg" id="lead-pk">
-            <button type="button" data-v="basis">Basis</button><button type="button" data-v="standard" class="on plus">Standard</button><button type="button" data-v="">Noch offen</button>
+            <button type="button" data-v="basis">Basis</button><button type="button" data-v="standard" class="on plus">Standard</button><button type="button" data-v="premium">Premium</button><button type="button" data-v="">Noch offen</button>
           </div>
           <button class="btn" type="submit">Interesse speichern</button>
         </form>

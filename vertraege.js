@@ -143,7 +143,7 @@
     for (const s of D.saves) { const m = /^K-(\d+)$/.exec(s.knr || ''); if (m) max = Math.max(max, +m[1]); }
     return 'K-' + String(max + 1).padStart(3, '0');
   }
-  const PK = { basis: ['Basis', 20], standard: ['Standard', 30] };
+  const PK = { basis: ['Basis', 20], standard: ['Standard', 30], premium: ['Premium', 50] };
   function newInvoice(s) {
     const hadInvoice = s && (s.dokumente || []).some((d) => d.vorlage === 'rechnung');
     const pk = s && s.package;
@@ -440,7 +440,7 @@
       <label class="vchk"><input type="checkbox" data-inv="erst" ${r.erst ? 'checked' : ''}> Erstellung der Website (400 €)</label>
       <label class="vchk"><input type="checkbox" data-inv="paket" ${r.paket ? 'checked' : ''}> Betreuungspaket</label>
       <div class="two vsub" ${r.paket ? '' : 'hidden'}>
-        <label class="vf">Paket<select data-inv="paketName">${['Basis', 'Standard', 'Individuell'].map((p) => `<option ${p === r.paketName ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+        <label class="vf">Paket<select data-inv="paketName">${['Basis', 'Standard', 'Premium', 'Individuell'].map((p) => `<option ${p === r.paketName ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
         <label class="vf">Preis €/Monat<input data-inv="preis" inputmode="decimal" value="${esc(String(r.preis).replace('.', ','))}" ${r.paketName === 'Individuell' ? '' : 'disabled'}></label>
       </div>
       <label class="vchk"><input type="checkbox" data-inv="buch" ${r.buch ? 'checked' : ''}> Reservierungs-/Terminbuchungssystem (20 €)</label>
@@ -596,7 +596,7 @@
     if (k) { setVal(k, e.target.value); refresh(); return; }
     if (ik && e.target.type !== 'checkbox') {
       st.inv[ik] = ik === 'preis' ? (parseFloat(e.target.value.replace(',', '.')) || 0) : e.target.value;
-      if (ik === 'paketName') { const p = { Basis: 20, Standard: 30 }[e.target.value]; if (p) st.inv.preis = p; }
+      if (ik === 'paketName') { const p = { Basis: 20, Standard: 30, Premium: 50 }[e.target.value]; if (p) st.inv.preis = p; }
       refresh();
       const sum = $('#v-root .vsum b'); if (sum) sum.textContent = eur(invTotals().gesamt);
     }

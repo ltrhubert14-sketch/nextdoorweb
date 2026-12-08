@@ -494,7 +494,7 @@ select:focus{border-color:var(--neon)}
 .po-in{width:min(640px,100%);display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
 .po-in h1{font-size:34px}
 .po-sub{color:var(--neon);font-weight:700;font-size:17px}
-.po-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%}
+.po-cards{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;width:100%}
 .po-card{position:relative;background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:20px 14px}
 .po-card.hi{border-color:var(--neon);box-shadow:var(--glow)}
 .po-card b{font-size:18px;color:var(--ink)}

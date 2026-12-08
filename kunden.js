@@ -7,7 +7,7 @@
 'use strict';
 (() => {
   // Betreuungszeit laut Betreuungsvertrag § 3 Nr. 3 / Anlage 1
-  const LIMIT = { basis: 15, standard: 60 };
+  const LIMIT = { basis: 15, standard: 60, premium: 120 };
   const MEHR_EUR = 15;          // je angefangene halbe Stunde (§ 7)
   const open = new Set();       // aufgeklappte Kunden
   let month = todayIso().slice(0, 7);

@@ -652,7 +652,7 @@ const STAGES = [
 ];
 const STATUS = Object.fromEntries(STAGES.map(([k, l]) => [k, l]));
 const STAGE_ORDER = Object.fromEntries(STAGES.map(([k], i) => [k, i]));
-const PACKAGES = { basis: ['Basis', 20], standard: ['Standard', 30], individuell: ['Individuell', null] };
+const PACKAGES = { basis: ['Basis', 20], standard: ['Standard', 30], premium: ['Premium', 50], individuell: ['Individuell', null] };
 
 function setStatus(s, st) {
   if (!s || s.status === st) return;
@@ -1125,7 +1125,7 @@ const MAIL_DEFAULTS = {
     'die wir für euch gebaut haben – einfach die Datei im Anhang öffnen.\n\n' +
     'So läuft es bei uns:\n' +
     '• Ihr zahlt erst, wenn euch die Website gefällt.\n' +
-    '• Danach Basis für 20 € im Monat oder Standard für 30 € im Monat – die Domain ist immer dabei.\n' +
+    '• Danach Basis für 20 €, Standard für 30 € oder Premium für 50 € im Monat – die Domain ist immer dabei.\n' +
     '• Änderungswünsche setzen wir innerhalb von 1–3 Werktagen um.\n\n' +
     'Meldet euch gerne, wenn ihr Fragen habt oder etwas anders haben möchtet.\n\n' +
     'Viele Grüße\n{absender}\nNextDoorWeb · nextdoorweb.de'
