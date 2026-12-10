@@ -14,8 +14,8 @@ const API = window.api || (() => {
     copy: async (t) => { await navigator.clipboard.writeText(t); return true; },
     listDemos: async () => ({
       folder: 'Auf diesem Gerät gespeichert (offline verfügbar)', exists: true,
-      demos: Object.entries(demoMeta()).map(([id, m]) => ({
-        id, name: m.name, url: `demo/${id}/index.html`, modified: m.modified, size: m.size,
+      demos: Object.entries(demoMeta()).filter(([id]) => id !== 'index').map(([id, m]) => ({
+        id, name: m.name, url: `demo/${id}/index.html`, modified: m.modified, size: m.size, category: m.category || null,
         pages: (m.pages || []).map((p) => ({ name: p.name, url: `demo/${id}/${p.path}`, modified: m.modified, size: 0 }))
       })).sort((a, b) => String(b.modified).localeCompare(String(a.modified)))
     }),
@@ -712,8 +712,13 @@ function buildRules(s, r, andere) {
     '- Verkaufsstark: klarer Aufruf zum Handeln (Anrufen, WhatsApp, Termin), Vertrauen (Bewertungen, Jahre, Team), schnell erfassbar. Muss auf Handy und iPad perfekt aussehen.\n' +
     '- Im Head <meta name="robots" content="noindex">. Unten im Footer klein: „Konzept-Entwurf von NextDoorWeb“, und falls Beispielbilder/-texte drin sind, dass es Beispiele sind.\n' +
     '- Zum Schluss mit dem Skill „web-design-guidelines“ die Seite prüfen und gefundene Fehler beheben. Danach die Seite im Browser auf Handy- und Desktop-Breite ansehen.\n\n' +
-    'Schritt 5: Wenn die Demo fertig ist, melde sie mit dem Tool add_demo vom MCP-Server „nextdoorweb“ an ' +
-    '(file_path: Pfad zur fertigen index.html' + (s.id ? ', save_id: "' + s.id + '"' : '') + ').'
+    'Schritt 5 – NOCH NICHT hochladen, erst fragen: Die Demo ist bis zur Freigabe nur auf diesem PC (die App zeigt sie noch nicht). ' +
+    'Wenn die erste Version fertig ist, schreib kurz, was du gebaut hast, gib den Pfad zur index.html als Link zum Ansehen und frag: ' +
+    '„Erste Demo ist fertig. Soll ich sie in die App hochladen, oder willst du noch etwas ändern?“ Dann warten. ' +
+    'Rufe add_demo NICHT auf, bevor der Nutzer ausdrücklich Ja/hochladen sagt. Will er Änderungen, setze sie um und frag danach wieder.\n\n' +
+    'Schritt 6 – Nach dem Ja: Melde die Demo mit dem Tool add_demo vom MCP-Server „nextdoorweb“ an ' +
+    '(file_path: Pfad zur fertigen index.html' + (s.id ? ', save_id: "' + s.id + '"' : '') + '). ' +
+    'Ändert ihr danach noch etwas an der Demo, rufe add_demo nach jeder Änderung nochmal mit denselben Angaben auf, damit die App und der andere PC die neue Version bekommen.'
   );
 }
 let demoBusy = false;
@@ -852,7 +857,7 @@ const DEMO_CATS = [
   ['barbershops', 'Barbershops', /barber/],
   ['friseure', 'Friseure', /fris(eu|ö|oe)r|hair|coiffeur|haar|salon/],
   ['restaurants', 'Restaurants', /restaurant|pizz|grill|kebab|d(ö|oe)ner|sushi|bistro|imbiss|trattoria|ristorante|burger|steak|asia|gastst(ä|ae)tte|brauhaus/],
-  ['cafes', 'Cafés & Bars', /caf(e|é)|kaffee|coffee|r(oe|ö)st|\bbar\b|bar$|lounge|shisha|eis(diele|caf)/],
+  ['cafes', 'Cafés & Bars', /caf(e|é)|kaffee|coffee|r(oe|ö)st|\bbar\b|bar$|lounge|shisha(?!.*(shop|laden|tabak))|eis(diele|caf)/],
   ['baeckereien', 'Bäckereien', /b(ä|ae)cker|bakery|konditor/],
   ['kosmetik', 'Kosmetik & Nägel', /kosmetik|beauty|nagel|n(ä|ae)gel|nail|wax|lash|massage|spa\b|tattoo/],
   ['werkstaetten', 'Werkstätten & Fahrrad', /werkstatt|kfz|autohaus|\bauto|reifen|fahrrad|\brad|bike/],
@@ -867,10 +872,11 @@ const DEMO_CATS = [
   ['reinigung', 'Reinigung & Service', /reinigung|clean|w(ä|ae)sche|textil|hausmeister|umzug|entr(ü|ue)mpel/],
   ['tiere', 'Tiere', /hund|katze|tier|pferd|reit|zoo/],
   ['mode', 'Mode & Schuhe', /mode|fashion|bekleidung|schuh|boutique/],
-  ['handel', 'Läden & Handel', /laden|shop|blumen|florist|kiosk|markt|optik|juwel|handy|elektronik/],
+  ['handel', 'Läden & Handel', /laden|shop|blumen|florist|kiosk|markt|optik|juwel|handy|elektronik|tabak|vape|smoke/],
   ['sonstige', 'Sonstige', null]
 ];
 // Zusatz-Seiten (Kalender, Buchung …) gehören zur Haupt-Website desselben Ladens
+const CARD_PAGE = /kalender|termin|buchung|booking|reserv|bestell|inhaber|personal|mitarbeiter|admin|dashboard|team-?ansicht/;
 const EXTRA_PAGE = /kalender|termin|buchung|booking|reserv|bestell|shop-|menu|speisekarte|preise/;
 const GENERIC_WORD = /^(cafe|caf|restaurant|friseur|salon|bar|pizza|pizzeria|hair|barber|barbershop|studio|praxis|kosmetik|demo|test|the|der|die|das|zum|zur|haus|bistro|imbiss|baeckerei|baecker|auto|fahrrad|kfz|mein|dein|neu|website|seite)$/;
 function groupKeyOf(d) {
@@ -886,8 +892,8 @@ function guessCat(text) {
 }
 function demoCat(d) {
   const id = d.id || NDWSync.slug(d.name);
-  if (API.isDesktop && D.demoCats && D.demoCats[id]) return D.demoCats[id];
-  if (d.category && CAT_LABEL[d.category]) return d.category;
+  if (API.isDesktop && D.demoCats && D.demoCats[id] && D.demoCats[id] !== 'sonstige') return D.demoCats[id];
+  if (d.category && CAT_LABEL[d.category] && d.category !== 'sonstige') return d.category;
   const save = D.saves.find((s) => demoIdOf(s) === id);
   return (save && (guessCat(save.mapsCategory) || guessCat(save.name))) || guessCat(d.name) || 'sonstige';
 }
@@ -915,11 +921,13 @@ async function renderDemos() {
     const main = { ...d, cat: demoCat(d), extra: EXTRA_PAGE.test(NDWSync.slug(d.name)) };
     demoList.push(main);
     // Weitere Seiten im selben Demo-Ordner (z. B. Reservierung) als eigene Karten neben der Hauptseite
-    if (d.pages && d.pages.length) {
+    // Impressum, Datenschutz, Sortiment usw. sind Teil der Website, keine eigene Karte
+    const cards = (d.pages || []).filter((pg) => CARD_PAGE.test(NDWSync.slug(pg.name)));
+    if (cards.length) {
       const id = d.id || NDWSync.slug(d.name);
       main.groupKey = groupKeyOf(d) || 'dir:' + id;
       main.groupTitle = d.name;
-      for (const pg of d.pages) demoList.push({ ...pg, id, parentName: d.name, sub: true, extra: true, cat: main.cat, groupKey: main.groupKey, pages: undefined });
+      for (const pg of cards) demoList.push({ ...pg, id, parentName: d.name, sub: true, extra: true, cat: main.cat, groupKey: main.groupKey, pages: undefined });
     }
   }
   // Seiten desselben Ladens (z. B. dindar-barbershop + dindar-kalender) zu einer Gruppe zusammenfassen
@@ -987,12 +995,46 @@ async function renderDemos() {
   }
   if (!API.isDesktop) fillThumbsFromCache();
 }
+// Vorschau-HTML mit eingebetteten Styles und Bildern (Blob-Adressen) – srcdoc kennt keine relativen Pfade
+const thumbBlobs = new Map();
+async function cachedUrl(cache, abs) {
+  if (thumbBlobs.has(abs)) return thumbBlobs.get(abs);
+  const r = await cache.match(abs);
+  const u = r ? URL.createObjectURL(await r.blob()) : abs;
+  thumbBlobs.set(abs, u);
+  return u;
+}
+async function replaceAsync(str, re, fn) {
+  const parts = []; let last = 0;
+  for (const m of str.matchAll(re)) { parts.push(str.slice(last, m.index), await fn(...m)); last = m.index + m[0].length; }
+  return parts.join('') + str.slice(last);
+}
+async function thumbHtml(cache, page, html) {
+  const local = (u) => !/^(data:|blob:|https?:|\/\/|#|mailto:|tel:)/i.test(u);
+  const fixCss = (css, baseUrl) => replaceAsync(css, /url\((['"]?)([^'")]+)\1\)/g, async (m, q, u) =>
+    local(u) ? `url("${await cachedUrl(cache, new URL(u, baseUrl).href)}")` : m);
+  try {
+    html = await replaceAsync(html, /<link\b[^>]*rel=["']?stylesheet["']?[^>]*>/gi, async (tag) => {
+      const href = (tag.match(/href=["']([^"']+)["']/i) || [])[1];
+      if (!href || !local(href)) return tag;
+      const abs = new URL(href, page).href;
+      const r = await cache.match(abs);
+      return r ? `<style>${await fixCss(await r.text(), abs)}</style>` : tag;
+    });
+    html = await replaceAsync(html, /(<(?:img|source)\b[^>]*?\s)(src|srcset|poster)=["']([^"']+)["']/gi, async (m, pre, attr, u) => {
+      const first = u.trim().split(/[\s,]+/)[0];
+      return local(first) ? `${pre}${attr}="${await cachedUrl(cache, new URL(first, page).href)}"` : m;
+    });
+  } catch (e) { console.warn('Vorschau', e); }
+  return html;
+}
 async function fillThumbsFromCache() {
   if (!('caches' in window)) return;
   const cache = await caches.open('ndw-demos');
   for (const f of $$('#demos iframe[data-cache]')) {
-    const res = await cache.match(new URL(f.dataset.cache, location.href).href);
-    if (res) f.srcdoc = await res.text();
+    const page = new URL(f.dataset.cache, location.href);
+    const res = await cache.match(page.href);
+    if (res) f.srcdoc = await thumbHtml(cache, page, await res.text());
   }
 }
 $('#demo-cats').addEventListener('click', (e) => {
@@ -1025,7 +1067,8 @@ function demoIdOf(s) {
   if (s.demoFile) { // ältere Saves: Kennung aus dem Dateipfad ableiten
     const parts = s.demoFile.split(/[\\/]/);
     const base = /^index\.html?$/i.test(parts[parts.length - 1]) ? parts[parts.length - 2] : parts[parts.length - 1].replace(/\.html?$/i, '');
-    return NDWSync.slug(base);
+    const id = NDWSync.slug(base);
+    return id === 'index' ? NDWSync.slug(s.name) : id;
   }
   return null;
 }
@@ -1434,7 +1477,19 @@ async function syncDemosDesktop() {
       if (new Date(d.modified) <= new Date(r.updated_at)) { await API.trashDemo(d.file, D.settings.demosFolder); removed++; continue; }
     }
     const newer = !r || r.deleted || new Date(d.modified) - new Date(r.modified || 0) > 2000;
-    if (!newer) continue;
+    if (!newer) {
+      // online neuer (z. B. Robin hat nachträglich etwas geändert) -> neue Version hier übernehmen
+      if (r && new Date(r.modified || 0) - new Date(d.modified) > 2000) {
+        setSyncStatus('busy', `Lade neue Version: ${prettyName(d.name)} …`);
+        try {
+          const files = [];
+          for (const p of r.files) files.push({ path: p, data: new Uint8Array(await (await SYNC.downloadFile(r.id, p)).arrayBuffer()) });
+          await API.writeDemo(D.settings.demosFolder, r.name, files, r.modified, d.file);
+          down++;
+        } catch (err) { failed.push(`${prettyName(d.name)}: ${err.message || err}`); }
+      }
+      continue;
+    }
     setSyncStatus('busy', `Lade Demo hoch: ${prettyName(d.name)} …`);
     try {
       const files = await API.readDemoFiles(d.file, D.settings.demosFolder);
@@ -1451,7 +1506,8 @@ async function syncDemosDesktop() {
   D.demoCats = D.demoCats || {};
   for (const r of remote) {
     if (r.deleted) continue;
-    if ((D.demoCatsDirty || []).includes(r.id)) {
+    const mine = D.demoCats[r.id];
+    if ((D.demoCatsDirty || []).includes(r.id) || (mine && mine !== 'sonstige' && !r.category)) {
       try { await SYNC.setDemoCategory(r.id, D.demoCats[r.id]); } catch (e) { if (/category/.test(e.message)) throw new Error('In Supabase fehlt die Spalte „category“ – bitte das SQL aus supabase/setup.sql nochmal ausführen.'); throw e; }
       D.demoCatsDirty = D.demoCatsDirty.filter((x) => x !== r.id);
     } else if (r.category && r.category !== D.demoCats[r.id]) {
@@ -1462,7 +1518,7 @@ async function syncDemosDesktop() {
   await API.save(D);
   const localIds = new Set(local.map((d) => NDWSync.slug(d.name)));
   for (const r of remote) {
-    if (r.deleted || localIds.has(r.id)) continue;
+    if (r.deleted || localIds.has(r.id) || r.id === 'index') continue; // "index" = alte Doppel-Kopie
     setSyncStatus('busy', `Lade Demo herunter: ${prettyName(r.name)} …`);
     const files = [];
     for (const p of r.files) files.push({ path: p, data: new Uint8Array(await (await SYNC.downloadFile(r.id, p)).arrayBuffer()) });
@@ -1494,7 +1550,7 @@ async function syncDemosDevice() {
   if (!('caches' in window)) return '';
   const cache = await caches.open('ndw-demos');
   const meta = JSON.parse(localStorage.getItem(DEMO_META_KEY) || '{}');
-  const remote = (await SYNC.remoteDemos()).filter((r) => !r.deleted);
+  const remote = (await SYNC.remoteDemos()).filter((r) => !r.deleted && r.id !== 'index');
   const fresh = [];
   for (const r of remote) {
     const m = meta[r.id];
