@@ -153,7 +153,7 @@
       try {
         const r = await call('saveAttachment', M.acc, M.folder, M.msg.uid, Number(att.dataset.att), att.dataset.mode);
         if (r.saved) toast('Gespeichert: ' + r.saved);
-        if (r.shown) toast('Programm-Datei – zur Sicherheit nur im Ordner angezeigt');
+        if (r.shown) toast('Zur Sicherheit nur im Ordner angezeigt – von dort öffnen, wenn du dem Absender vertraust');
       } catch (err) { toast(err.message); }
       return;
     }

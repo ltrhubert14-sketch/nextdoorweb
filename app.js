@@ -9,7 +9,10 @@ const API = window.api || (() => {
   const demoMeta = () => JSON.parse(localStorage.getItem(DEMO_META_KEY) || '{}');
   return {
     isDesktop: false,
-    load: async () => JSON.parse(localStorage.getItem(KEY) || 'null') || seed(),
+    load: async () => {
+      const raw = localStorage.getItem(KEY);
+      try { return JSON.parse(raw || 'null') || seed(); } catch { localStorage.setItem(KEY + '-defekt', raw); return seed(); } // Sync holt alles zurück
+    },
     save: async (d) => { localStorage.setItem(KEY, JSON.stringify(d)); return true; },
     copy: async (t) => { await navigator.clipboard.writeText(t); return true; },
     listDemos: async () => ({
@@ -29,9 +32,16 @@ let D = null;            // alle Daten
 let saveTimer = null;
 function persist() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => API.save(D), 150);
+  saveTimer = setTimeout(saveNow, 150);
   scheduleSync();
 }
+function saveNow() {
+  clearTimeout(saveTimer); saveTimer = null;
+  return API.save(D).catch((e) => toast('⚠ Speichern ging nicht: ' + (e.message || e)));
+}
+// App wird geschlossen oder weggewischt: letzte Änderung noch sichern
+window.addEventListener('pagehide', () => { if (saveTimer) saveNow(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer) saveNow(); });
 
 /* ---------- Helfer ---------- */
 const $ = (s, el = document) => el.querySelector(s);

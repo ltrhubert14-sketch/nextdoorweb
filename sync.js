@@ -70,18 +70,18 @@
       meta.base = meta.base || {};
       const firstSync = !meta.initialized; // beim allerersten Mal gewinnt, was online schon steht
 
-      const local = new Map();
-      for (const [kind, key] of Object.entries(KINDS)) {
-        D[key] = D[key] || [];
-        for (const it of D[key]) local.set(kind + ':' + it.id, { kind, it });
-      }
-
       // 1) Holen
       const since = meta.lastPull ? new Date(new Date(meta.lastPull).getTime() - 5000).toISOString() : null;
       const rows = await fetchAll(() => {
         let q = this.sb.from('items').select('*').order('updated_at', { ascending: true });
         return since ? q.gt('updated_at', since) : q;
       });
+      // Erst NACH dem Holen einlesen: was währenddessen gelöscht oder angelegt wurde, zählt mit
+      const local = new Map();
+      for (const [kind, key] of Object.entries(KINDS)) {
+        D[key] = D[key] || [];
+        for (const it of D[key]) local.set(kind + ':' + it.id, { kind, it });
+      }
       let pulled = 0;
       let maxTs = meta.lastPull || null;
       for (const r of rows) {
@@ -101,8 +101,9 @@
           local.delete(r.id);
           delete meta.base[r.id];
         } else {
-          if (idx >= 0) arr[idx] = r.data; else arr.push(r.data);
-          local.set(r.id, { kind: r.kind, it: r.data });
+          // Eintrag an Ort und Stelle ändern: ein offenes Fenster (Akte, Kunden-Infos) schreibt sonst ins Leere
+          if (idx >= 0) { const t = arr[idx]; for (const k of Object.keys(t)) delete t[k]; Object.assign(t, r.data); } else arr.push(r.data);
+          local.set(r.id, { kind: r.kind, it: idx >= 0 ? arr[idx] : r.data });
           meta.base[r.id] = rh;
         }
         pulled++;
@@ -119,7 +120,7 @@
         const lh = hash(cur && cur.it);
         if (lh === (meta.base[k] ?? null)) continue;
         if (!cur && !meta.deleted[k]) { lost.push(k); continue; }
-        ups.push({ id: k, kind: k.split(':')[0], data: cur ? cur.it : null, deleted: !cur });
+        ups.push({ id: k, kind: k.split(':')[0], data: cur ? JSON.parse(JSON.stringify(cur.it)) : null, deleted: !cur }); // Kopie: Stand von jetzt
       }
       let restored = 0;
       for (let i = 0; i < lost.length; i += 200) {
@@ -153,7 +154,8 @@
         else throw e2;
       } else if (docUps.length) this.docKindMissing = false;
       // Lösch-Markierungen aufräumen (Eintrag wieder da, z. B. nach „Rückgängig“)
-      for (const k of Object.keys(meta.deleted)) if (local.has(k) || !(k in meta.base)) delete meta.deleted[k];
+      const now = new Set(Object.entries(KINDS).flatMap(([kind, key]) => D[key].map((it) => kind + ':' + it.id)));
+      for (const k of Object.keys(meta.deleted)) if (now.has(k) || !(k in meta.base)) delete meta.deleted[k];
       meta.initialized = true;
       meta.lastSync = new Date().toISOString();
       return { pulled: pulled + restored, pushed: ups.length, restored };
